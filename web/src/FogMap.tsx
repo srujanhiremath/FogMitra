@@ -6,8 +6,8 @@ import type { RuntimeConfig } from "./config";
 export interface MapMarker { id: string; lat: number; lon: number; label: string; color: string; heading?: number | null; pulse?: boolean }
 
 function styleFor(cfg: RuntimeConfig): string | maplibregl.StyleSpecification {
-  if (cfg.mapKey) return `https://maps.geo.${cfg.region}.amazonaws.com/v2/styles/Standard/descriptor?key=${cfg.mapKey}&color-scheme=Dark`;
-  return { version: 8, sources: {}, layers: [{ id: "bg", type: "background", paint: { "background-color": "#11161d" } }] };
+  if (cfg.mapKey) return `https://maps.geo.${cfg.region}.amazonaws.com/v2/styles/Standard/descriptor?key=${cfg.mapKey}&color-scheme=Light`;
+  return { version: 8, sources: {}, layers: [{ id: "bg", type: "background", paint: { "background-color": "#f1f1ee" } }] };
 }
 
 export function FogMap({ cfg, center, zoom = 13, markers, line }: { cfg: RuntimeConfig; center: [number, number]; zoom?: number; markers: MapMarker[]; line?: Array<[number, number]> }) {
@@ -32,7 +32,7 @@ export function FogMap({ cfg, center, zoom = 13, markers, line }: { cfg: Runtime
       if (src) src.setData(data);
       else {
         m.addSource("route", { type: "geojson", data });
-        m.addLayer({ id: "route", type: "line", source: "route", paint: { "line-color": "#4b8bff", "line-width": 4, "line-opacity": 0.5 } });
+        m.addLayer({ id: "route", type: "line", source: "route", paint: { "line-color": "#111214", "line-width": 3, "line-opacity": 0.35 } });
       }
     };
     if (m.isStyleLoaded()) draw(); else m.once("load", draw);

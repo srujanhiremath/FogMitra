@@ -37,11 +37,15 @@ export class Vehicle {
     this.link = new IotLink(cfg);
     this.link.onStatus = (s) => this.patch({ status: s, deviceId: this.link.deviceId });
     this.link.onMessage = (_t, body) => this.onHazardMessage(body);
-    setInterval(() => this.evaluate(), 1000); // expiry + re-check
   }
 
-  async start() { await this.link.connect(); this.patch({ deviceId: this.link.deviceId }); }
-  stop() { this.link.close(); }
+  private timer: ReturnType<typeof setInterval> | undefined;
+  async start() {
+    this.timer ??= setInterval(() => this.evaluate(), 1000); // expiry + re-check
+    await this.link.connect();
+    this.patch({ deviceId: this.link.deviceId });
+  }
+  stop() { clearInterval(this.timer); this.timer = undefined; this.link.close(); }
 
   subscribe(fn: (s: VehicleState) => void) { this.listeners.add(fn); fn(this.state); return () => this.listeners.delete(fn); }
 

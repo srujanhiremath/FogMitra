@@ -1,59 +1,98 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { loadConfig, type RuntimeConfig } from "./config";
-import { Drive } from "./screens/Drive";
-import { TryIt } from "./screens/TryIt";
-import type { Lang } from "./voice";
+import { LangProvider, useLang } from "./i18n";
+import { Landing } from "./screens/Landing";
+import { Wordmark } from "./ui/Logo";
+import { Car } from "lucide-react";
+import { goSection } from "./ui/nav";
 
-const ROUTES = { "#/drive": "Drive", "#/try": "Try it", "#/": "About" } as const;
-type Route = keyof typeof ROUTES;
+// Map and messaging libraries load only on the pages that need them.
+// If a new version was deployed while this tab was open, the old file names are gone:
+// reload once to pick up the new version instead of showing a blank page.
+function load<T>(f: () => Promise<T>): Promise<T> {
+  return f().then((m) => { sessionStorage.removeItem("fm.reloaded"); return m; }, (e) => {
+    if (!sessionStorage.getItem("fm.reloaded")) { sessionStorage.setItem("fm.reloaded", "1"); location.reload(); }
+    throw e;
+  });
+}
+const Drive = lazy(() => load(() => import("./screens/Drive")).then((m) => ({ default: m.Drive })));
+const TryIt = lazy(() => load(() => import("./screens/TryIt")).then((m) => ({ default: m.TryIt })));
+
+const ROUTES = ["#/", "#/try", "#/drive"] as const;
+type Route = (typeof ROUTES)[number];
 
 function useRoute(): Route {
-  const get = () => ((location.hash in ROUTES ? location.hash : "#/") as Route);
+  const get = () => ((ROUTES as readonly string[]).includes(location.hash) ? location.hash : "#/") as Route;
   const [r, setR] = useState<Route>(get);
-  useEffect(() => { const f = () => setR(get()); addEventListener("hashchange", f); return () => removeEventListener("hashchange", f); }, []);
+  useEffect(() => {
+    const f = () => { setR(get()); scrollTo(0, 0); };
+    addEventListener("hashchange", f);
+    return () => removeEventListener("hashchange", f);
+  }, []);
   return r;
 }
 
 export function App() {
-  const route = useRoute();
-  const [cfg, setCfg] = useState<RuntimeConfig | null>(null);
-  const [err, setErr] = useState("");
-  const [lang, setLang] = useState<Lang>(() => (localStorage.getItem("lang") as Lang) || "en");
-  useEffect(() => { loadConfig().then(setCfg, (e) => setErr(String(e.message ?? e))); }, []);
-  useEffect(() => { localStorage.setItem("lang", lang); }, [lang]);
-
-  return (
-    <div className="app">
-      <header>
-        <a href="#/" className="brand"><img src="/icon.svg" alt="" width={28} height={28} /> FogMitra</a>
-        <nav>{(Object.keys(ROUTES) as Route[]).filter((r) => r !== "#/").map((r) => <a key={r} href={r} className={route === r ? "on" : ""}>{ROUTES[r]}</a>)}</nav>
-        <button className="lang" onClick={() => setLang(lang === "en" ? "hi" : "en")} aria-label="Switch language">{lang === "en" ? "हिंदी" : "English"}</button>
-      </header>
-      <main>
-        {err && <p className="note">{err}</p>}
-        {route === "#/" && <About />}
-        {cfg && route === "#/drive" && <Drive cfg={cfg} lang={lang} />}
-        {cfg && route === "#/try" && <TryIt cfg={cfg} lang={lang} />}
-      </main>
-    </div>
-  );
+  return <LangProvider><Shell /></LangProvider>;
 }
 
-function About() {
+const NAV = [
+  ["problem", "nav.problem", "nav-l2"],
+  ["difference", "nav.diff", ""],
+  ["video", "nav.video", ""],
+  ["how", "nav.how", ""],
+  ["proof", "nav.proof", "nav-l1"],
+  ["roadmap", "nav.roadmap", ""],
+] as const;
+
+function Shell() {
+  const route = useRoute();
+  const { t, lang, setLang } = useLang();
+  const [cfg, setCfg] = useState<RuntimeConfig | null>(null);
+  const [err, setErr] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+  const [here, setHere] = useState("");
+  useEffect(() => {
+    if (route !== "#/") { setHere(""); return; }
+    const io = new IntersectionObserver((es) => { for (const e of es) if (e.isIntersecting) setHere(e.target.id); }, { rootMargin: "-45% 0px -50% 0px" });
+    const t = setTimeout(() => NAV.forEach(([id]) => { const el = document.getElementById(id); if (el) io.observe(el); }), 300);
+    return () => { clearTimeout(t); io.disconnect(); };
+  }, [route]);
+  useEffect(() => {
+    const f = () => setScrolled(scrollY > 40);
+    f(); addEventListener("scroll", f, { passive: true });
+    return () => removeEventListener("scroll", f);
+  }, [route]);
+  const needsAws = route !== "#/";
+  useEffect(() => { if (needsAws && !cfg) loadConfig().then(setCfg, () => setErr(true)); }, [needsAws, cfg]);
+
   return (
-    <section className="about">
-      <h1>In fog, the first crash is survivable.<br />The pile-up is what kills.</h1>
-      <p className="lead">FogMitra tells the cars behind. When a phone running FogMitra detects a crash, a hard brake or a car stopped on the road, drivers approaching on the same side of the expressway hear a spoken warning, in Hindi or English, within about a second.</p>
-      <div className="cta">
-        <a className="btn big" href="#/try">Try it: three cars, one crash</a>
-        <a className="btn ghost" href="#/drive">Drive mode</a>
-      </div>
-      <ul className="facts">
-        <li><b>Only the cars behind.</b> Your phone decides locally if a hazard is ahead of you on your carriageway. Opposite traffic stays silent.</li>
-        <li><b>Warn first, confirm later.</b> A sudden stop is relayed at once. Family is contacted only if you don't tap “I'm OK” within 10 seconds.</li>
-        <li><b>Anonymous.</b> No account. A new ID every session; positions are kept for 60 seconds.</li>
-      </ul>
-      <p className="small">FogMitra is an extra warning, not a safety system. It helps only where other drivers run it too.</p>
-    </section>
+    <div className={`app route-${route.slice(2) || "home"}`}>
+      <header className={`nav ${scrolled ? "is-scrolled" : ""}`}>
+        <div className="nav-pill">
+          <a href="#/" className="brand" aria-label="FogMitra home" onClick={(e) => { if (route === "#/") { e.preventDefault(); scrollTo({ top: 0, behavior: "smooth" }); } }}><Wordmark size={26} /></a>
+          <nav aria-label="Main">
+            {NAV.map(([id, key, cls]) => (
+              <a key={id} href="#/" className={`${cls} ${here === id ? "is-here" : ""}`} onClick={(e) => { e.preventDefault(); goSection(id); }}>{t(key)}</a>
+            ))}
+          </nav>
+          <div className="nav-end">
+            <button className="lang" onClick={() => setLang(lang === "en" ? "hi" : "en")} aria-label={t("lang.aria")} lang={lang === "en" ? "hi" : "en"}>
+              {t("lang.switchTo")}
+            </button>
+            <a className="nav-drive" href="#/drive" aria-current={route === "#/drive" ? "page" : undefined}><Car size={16} />{t("nav.drive")}</a>
+            <a className="nav-cta" href="#/try" aria-current={route === "#/try" ? "page" : undefined}><span className="hide-sm">{t("nav.cta")}</span><span className="show-sm">{t("nav.try")}</span></a>
+          </div>
+        </div>
+      </header>
+      <main>
+        {err && needsAws && <p className="banner" role="alert">{t("app.configError")}</p>}
+        {route === "#/" && <Landing />}
+        <Suspense fallback={<div className="loading" aria-busy="true" />}>
+          {cfg && route === "#/drive" && <Drive cfg={cfg} />}
+          {cfg && route === "#/try" && <TryIt cfg={cfg} />}
+        </Suspense>
+      </main>
+    </div>
   );
 }

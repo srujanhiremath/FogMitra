@@ -2,6 +2,7 @@
 // SNS subscription per contact, which the contact confirms once by email.
 import { useEffect, useState } from "react";
 import type { RuntimeConfig } from "./config";
+import { useLang, type Key } from "./i18n";
 
 export interface Contact { id: string; label: string; confirmed: boolean }
 const KEY = "fogmitra.contacts";
@@ -21,7 +22,9 @@ export function Contacts({ cfg }: { cfg: RuntimeConfig }) {
   const [email, setEmail] = useState("");
   const [name, setName] = useState(loadName);
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState("");
+  const { t } = useLang();
+  // Either a dictionary key or a server error message (shown as is).
+  const [msg, setMsg] = useState<{ key?: Key; text?: string } | null>(null);
   useEffect(() => save(list), [list]);
   useEffect(() => localStorage.setItem(NAME, name), [name]);
 
@@ -42,16 +45,16 @@ export function Contacts({ cfg }: { cfg: RuntimeConfig }) {
 
   async function add(e: React.FormEvent) {
     e.preventDefault();
-    if (list.length >= 3) { setMsg("Up to 3 contacts."); return; }
-    setBusy(true); setMsg("");
+    if (list.length >= 3) { setMsg({ key: "contacts.max" }); return; }
+    setBusy(true); setMsg(null);
     try {
       const r = await fetch(`${cfg.apiUrl}/contacts`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email }) });
       const j = await r.json();
-      if (!r.ok) throw new Error(j.error ?? "Could not add contact");
+      if (!r.ok) throw new Error(j.error ?? t("contacts.error"));
       setList((l) => [...l, { id: j.contactId, label: mask(email), confirmed: false }]);
       setEmail("");
-      setMsg("Ask them to open the email from AWS Notifications and tap “Confirm subscription”.");
-    } catch (err) { setMsg((err as Error).message); } finally { setBusy(false); }
+      setMsg({ key: "contacts.checkInbox" });
+    } catch (err) { setMsg({ text: (err as Error).message }); } finally { setBusy(false); }
   }
 
   async function remove(id: string) {
@@ -60,28 +63,30 @@ export function Contacts({ cfg }: { cfg: RuntimeConfig }) {
   }
 
   return (
-    <div className="contacts">
-      <h3>Emergency contacts</h3>
-      <p className="small">If FogMitra detects a crash and you don't tap “I'm OK” in 10 seconds, they are emailed one at a time, in this order, until one of them responds.</p>
-      <label className="field">Your first name (shown to your contacts)
-        <input value={name} onChange={(e) => setName(e.target.value.slice(0, 40))} placeholder="e.g. Riya" autoComplete="given-name" />
+    <div className="card contacts">
+      <h2 className="h3">{t("contacts.title")}</h2>
+      <p className="muted">{t("contacts.body")}</p>
+      <label className="field">{t("contacts.nameLabel")}
+        <input value={name} onChange={(e) => setName(e.target.value.slice(0, 40))} placeholder={t("contacts.namePlaceholder")} autoComplete="given-name" />
       </label>
-      <ol>
-        {list.map((c) => (
-          <li key={c.id}>
-            <span>{c.label}</span>
-            <span className={c.confirmed ? "ok-chip" : "wait-chip"}>{c.confirmed ? "confirmed" : "waiting for confirmation"}</span>
-            <button className="ghost small-btn" onClick={() => remove(c.id)} aria-label={`Remove ${c.label}`}>Remove</button>
-          </li>
-        ))}
-      </ol>
+      {list.length > 0 && (
+        <ol className="contact-list">
+          {list.map((c) => (
+            <li key={c.id}>
+              <span className="contact-who">{c.label}</span>
+              <span className={`chip ${c.confirmed ? "chip-ok" : "chip-wait"}`}>{c.confirmed ? t("contacts.confirmed") : t("contacts.waiting")}</span>
+              <button className="btn btn-ghost btn-sm" onClick={() => remove(c.id)} aria-label={t("contacts.removeAria", { x: c.label })}>{t("contacts.remove")}</button>
+            </li>
+          ))}
+        </ol>
+      )}
       {list.length < 3 && (
-        <form onSubmit={add} className="add">
-          <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="contact@email.com" aria-label="Contact email" />
-          <button disabled={busy}>{busy ? "Adding…" : "Add contact"}</button>
+        <form onSubmit={add} className="inline-form">
+          <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder={t("contacts.emailPlaceholder")} aria-label={t("contacts.emailAria")} />
+          <button className="btn btn-dark" disabled={busy}>{busy ? t("contacts.adding") : t("contacts.add")}</button>
         </form>
       )}
-      {msg && <p className="small">{msg}</p>}
+      {msg && <p className="muted small" role="status">{msg.key ? t(msg.key) : msg.text}</p>}
     </div>
   );
 }

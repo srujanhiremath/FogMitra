@@ -1,5 +1,6 @@
 // Phone sensors: GPS (speed, heading) and motion (impact spikes).
 import { bearingDeg, distanceM, type Me } from "@fogmitra/geo";
+import type { Key } from "./i18n";
 
 export interface Fix extends Me { accuracyM: number; t: number }
 
@@ -95,20 +96,18 @@ export function startMotion(onSample: (t: number, linearMagMs2: number) => void)
   };
 }
 
-/** What to tell the driver when motion readings are not arriving. */
-export function motionHelp(status: MotionStatus): string {
+/** Which help text to show when motion readings are not arriving (a dictionary key). */
+export function motionHelp(status: MotionStatus): Key | null {
   const ua = navigator.userAgent;
-  const inApp = /FBAN|FBAV|Instagram|WhatsApp|Line\/|wv\)/i.test(ua);
-  if (inApp) return "You opened FogMitra inside another app. Open it in Chrome (⋮ → Open in Chrome) so it can use the motion sensor.";
-  if (status === "denied") return /iPhone|iPad/.test(ua)
-    ? "Motion access was refused. Close this tab, reopen FogMitra and tap Allow. If no prompt appears: Settings → Safari → Motion & Orientation Access."
-    : "Chrome is blocking motion sensors for this site. Tap the icon left of the web address → Permissions → turn on Motion sensors. If it isn't listed: ⋮ → Settings → Site settings → Motion sensors → Allowed. Then tap Retry.";
-  if (status === "blocked") return /Android/.test(ua)
-    ? "No motion readings. In Chrome: tap the icon left of the address → Permissions → Motion sensors → Allow (or ⋮ → Settings → Site settings → Motion sensors → Allowed). Then tap Retry."
-    : "No motion readings from this browser. Try Chrome on Android or Safari on iPhone.";
-  if (status === "no-data") return "This browser reports motion events without values. Try Chrome, or the FogMitra Android app.";
-  if (status === "unsupported") return "This browser has no motion sensor support. Try Chrome on Android or Safari on iPhone.";
-  return "";
+  if (/FBAN|FBAV|Instagram|WhatsApp|Line\/|wv\)/i.test(ua)) return "motion.inApp";
+  const ios = /iPhone|iPad/.test(ua), android = /Android/.test(ua);
+  switch (status) {
+    case "denied": return ios ? "motion.deniedIos" : "motion.deniedAndroid";
+    case "blocked": return android ? "motion.blockedAndroid" : "motion.blockedOther";
+    case "no-data": return "motion.noData";
+    case "unsupported": return "motion.unsupported";
+    default: return null;
+  }
 }
 
 export async function keepAwake(): Promise<() => void> {

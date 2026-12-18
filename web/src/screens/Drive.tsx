@@ -1,22 +1,41 @@
-// The Drive screen: meant to be glanced at, never touched while moving.
+// Drive: a white setup screen, then a dark high-contrast "road mode" that is
+// glanced at, never touched while moving.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { MotionDetector, type MotionEvent } from "@fogmitra/geo";
+import { DISTANCE_BUCKETS, MotionDetector, type MotionEvent } from "@fogmitra/geo";
 import { Vehicle, type VehicleState } from "../vehicle";
 import { startMotion, motionHelp, watchGps, keepAwake, type Fix, type MotionHandle, type MotionStats } from "../sensors";
-import { preloadClips, speakWarning, unlockAudio, type Lang } from "../voice";
-import { DISTANCE_BUCKETS } from "@fogmitra/geo";
+import { preloadClips, speakWarning, unlockAudio } from "../voice";
 import type { RuntimeConfig } from "../config";
-import { label, Dot } from "./TryIt";
 import { Contacts, loadContacts, loadName } from "../contacts";
+import { useLang, type Key } from "../i18n";
+import { hazardKey, LinkDot } from "../components";
+import { Volume2, MapPin, Activity, Users, Phone, Siren, Power, Gauge, Crosshair } from "lucide-react";
+
+type Perm = "ok" | "ask" | "bad";
+function useLocationPerm(): Perm {
+  const [p, setP] = useState<Perm>("ask");
+  useEffect(() => {
+    let st: PermissionStatus | null = null;
+    navigator.permissions?.query({ name: "geolocation" as PermissionName }).then((r) => {
+      st = r;
+      const f = () => setP(r.state === "granted" ? "ok" : r.state === "denied" ? "bad" : "ask");
+      f(); r.onchange = f;
+    }).catch(() => {});
+    return () => { if (st) st.onchange = null; };
+  }, []);
+  return p;
+}
 
 const COUNTDOWN_S = 10;
+interface Note { key: Key; vars?: Record<string, string | number> }
 
-export function Drive({ cfg, lang }: { cfg: RuntimeConfig; lang: Lang }) {
+export function Drive({ cfg }: { cfg: RuntimeConfig }) {
+  const { t, lang, dist } = useLang();
   const v = useMemo(() => new Vehicle(cfg), [cfg]);
   const [s, setS] = useState<VehicleState>(v.state);
   const [running, setRunning] = useState(false);
   const [fix, setFix] = useState<Fix | null>(null);
-  const [note, setNote] = useState("");
+  const [note, setNote] = useState<Note | null>(null);
   const [countdown, setCountdown] = useState<number | null>(null);
   const crash = useRef<{ at: number; simulated: boolean } | null>(null);
   const langRef = useRef(lang); langRef.current = lang;
@@ -24,14 +43,20 @@ export function Drive({ cfg, lang }: { cfg: RuntimeConfig; lang: Lang }) {
   const motion = useRef<MotionHandle | null>(null);
   const detector = useRef<MotionDetector | null>(null);
   const [mstats, setMstats] = useState<MotionStats | null>(null);
+  const locPerm = useLocationPerm();
+  const [nContacts, setNContacts] = useState(() => loadContacts().filter((c) => c.confirmed).length);
+  useEffect(() => { if (running) return; const id = setInterval(() => setNContacts(loadContacts().filter((c) => c.confirmed).length), 2000); return () => clearInterval(id); }, [running]);
+
   useEffect(() => {
     if (!running) return;
-    const t = setInterval(() => motion.current && setMstats(motion.current.stats()), 1000);
-    return () => clearInterval(t);
+    const id = setInterval(() => motion.current && setMstats(motion.current.stats()), 1000);
+    return () => clearInterval(id);
   }, [running]);
 
-  useEffect(() => { const off = v.subscribe(setS); return () => { off(); v.stop(); stopFns.current.forEach((f) => f()); }; }, [v]);
+  useEffect(() => { const off = v.subscribe(setS); return () => { off(); v.stop(); stopFns.current.forEach((f) => f()); stopFns.current = []; }; }, [v]);
   useEffect(() => { v.onWarn = (w) => void speakWarning(w.hazard.type, w.bucket, langRef.current); }, [v]);
+  // Switching language mid-drive: fetch that language's clips too.
+  useEffect(() => { if (running) preloadClips(lang, DISTANCE_BUCKETS); }, [lang, running]);
 
   // Countdown after a confirmed crash: family is contacted only if not cancelled.
   useEffect(() => {
@@ -39,15 +64,15 @@ export function Drive({ cfg, lang }: { cfg: RuntimeConfig; lang: Lang }) {
     if (countdown <= 0) {
       setCountdown(null);
       const ids = loadContacts().filter((c) => c.confirmed).map((c) => c.id);
-      if (!ids.length) { setNote("No confirmed emergency contacts. Call 112 if you need help."); return; }
+      if (!ids.length) { setNote({ key: "drive.noteNoContacts" }); return; }
       const c = crash.current;
       const sent = v.sendEvent("SOS", { contacts: ids, name: loadName(), detectedAt: c?.at, simulated: c?.simulated });
-      setNote(sent ? `Alerting your emergency contacts (${ids.length}), one at a time…` : "Offline: could not alert contacts. Call 112 if you need help.");
+      setNote(sent ? { key: "drive.noteAlerting", vars: { n: ids.length } } : { key: "drive.noteOfflineSos" });
       return;
     }
-    const t = setTimeout(() => setCountdown((c) => (c == null ? null : c - 1)), 1000);
-    return () => clearTimeout(t);
-  }, [countdown]);
+    const id = setTimeout(() => setCountdown((c) => (c == null ? null : c - 1)), 1000);
+    return () => clearTimeout(id);
+  }, [countdown, v]);
 
   function handle(ev: MotionEvent) {
     switch (ev.type) {
@@ -65,23 +90,22 @@ export function Drive({ cfg, lang }: { cfg: RuntimeConfig; lang: Lang }) {
     preloadClips(langRef.current, DISTANCE_BUCKETS);
     const det = new MotionDetector();
     detector.current = det;
-    // Must start inside the tap: iOS shows its permission prompt only then.
-    beginMotion();
+    beginMotion(); // must start inside the tap: iOS only prompts then
     setRunning(true);
     stopFns.current.push(watchGps((f) => { setFix(f); v.setPosition(f); det.pushGps(f.t, f.speedKmh).forEach(handle); },
-      (e) => setNote(`Location: ${e}`)));
+      (e) => setNote({ key: "drive.noteLocation", vars: { e } })));
     const tick = setInterval(() => det.tick(Date.now()).forEach(handle), 1000);
     stopFns.current.push(() => clearInterval(tick));
     stopFns.current.push(await keepAwake());
-    await v.start().catch((e) => setNote(`Could not connect: ${e.message}`));
+    await v.start().catch((e: Error) => setNote({ key: "drive.noteConnect", vars: { e: e.message } }));
   }
 
   function beginMotion() {
     motion.current?.stop();
-    const m = startMotion((t, mag) => detector.current?.pushAccel(t, mag).forEach(handle));
+    const m = startMotion((at, mag) => detector.current?.pushAccel(at, mag).forEach(handle));
     motion.current = m;
     stopFns.current.push(() => m.stop());
-    void m.ready.then((s) => setMstats(m.stats()));
+    void m.ready.then(() => setMstats(m.stats()));
   }
 
   function simulateCrash() {
@@ -91,55 +115,115 @@ export function Drive({ cfg, lang }: { cfg: RuntimeConfig; lang: Lang }) {
     setTimeout(() => { v.sendEvent("CRASH_CONFIRMED", { simulated: true }); setCountdown(COUNTDOWN_S); }, 1500);
   }
 
+  function endDrive() {
+    v.stop();
+    stopFns.current.forEach((f) => f()); stopFns.current = [];
+    motion.current = null; setMstats(null); setFix(null); setNote(null); setRunning(false);
+  }
+
   if (!running) {
+    const rows: Array<{ icon: typeof Volume2; label: Key; hint: string; ok: boolean | null }> = [
+      { icon: Volume2, label: "drive.chkSound", hint: t("drive.chkSoundHint"), ok: null },
+      { icon: MapPin, label: "drive.chkLocation", hint: t(locPerm === "ok" ? "drive.chkLocationOk" : locPerm === "bad" ? "drive.chkLocationBad" : "drive.chkLocationAsk"), ok: locPerm === "ok" ? true : locPerm === "bad" ? false : null },
+      { icon: Activity, label: "drive.chkMotion", hint: t("drive.chkMotionHint"), ok: null },
+      { icon: Users, label: "drive.chkContacts", hint: nContacts ? t("drive.chkContactsN", { n: nContacts }) : t("drive.chkContactsNone"), ok: nContacts ? true : null },
+    ];
     return (
-      <section className="drive intro">
-        <h2>Drive mode</h2>
-        <p>Mount the phone, keep this screen open and the sound on. FogMitra speaks; you never need to touch it while moving.</p>
-        <p className="small">It uses your location and motion sensors. Positions are kept for 60 seconds, under an anonymous ID that changes every session.</p>
-        <button className="big" onClick={start}>Start driving</button>
-        <p className="small">FogMitra is an extra warning, not a safety system. Drive to the conditions.</p>
-        <Contacts cfg={cfg} />
+      <section className="drive-setup">
+        <div className="container setup-grid">
+          <div className="setup-main">
+            <p className="kicker">{t("drive.title")}</p>
+            <h1 className="h2">{t("drive.headline")}</h1>
+            <p className="body-lg setup-lead">{t("drive.intro")}</p>
+            <div className="checklist-card">
+              <p className="check-title">{t("drive.checkTitle")}</p>
+              <ul>
+                {rows.map(({ icon: I, label, hint, ok }) => (
+                  <li key={label}>
+                    <span className="check-icon"><I size={18} strokeWidth={1.9} /></span>
+                    <span className="check-text"><b>{t(label)}</b><span>{hint}</span></span>
+                    <span className={`chip ${ok === true ? "chip-ok" : ok === false ? "chip-bad" : "chip-idle"}`}>{ok === true ? t("drive.ready") : ok === false ? t("drive.check") : "—"}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <button className="btn btn-primary btn-xl start-btn" onClick={start}>{t("drive.start")}</button>
+            <p className="fine">{t("drive.privacy")}</p>
+            <p className="fine">{t("drive.disclaimer")}</p>
+          </div>
+          <aside className="setup-side"><Contacts cfg={cfg} /></aside>
+        </div>
       </section>
     );
   }
 
   const w = s.active;
+  const help = mstats && mstats.status !== "live" ? motionHelp(mstats.status) : null;
+  const level = w ? (w.hazard.type === "CRASH" ? "is-crash" : "is-warn") : "is-clear";
+  // where the hazard sits on the 2 km "radar"
+  const radarPct = w ? Math.min(100, (w.bucket / 2000) * 100) : null;
   return (
-    <section className={`drive ${w ? (w.hazard.type === "CRASH" ? "red" : "amber") : "green"}`}>
-      <div className="status">
-        {w ? <><div className="what">{label(w.hazard.type)}</div><div className="dist">{w.bucket >= 1000 ? `${w.bucket / 1000} km` : `${w.bucket} m`}</div><div className="act">ahead · slow down</div></>
-          : <><div className="what">Road clear</div><div className="act">Watching ahead for you</div></>}
-        {w?.hazard.simulated && <div className="simtag">SIMULATED</div>}
-      </div>
-      <div className="meta">
-        <span><Dot s={s.status} /> {s.status}</span>
-        <span>{fix ? `${Math.round(fix.speedKmh)} km/h` : "waiting for GPS"}</span>
-        <span>{fix ? `±${Math.round(fix.accuracyM)} m` : ""}</span>
-        {s.lastLatencyMs != null && <span>relay {s.lastLatencyMs} ms</span>}
-        <span className={mstats?.status === "live" ? "sensor-ok" : "sensor-bad"}>
-          {mstats == null ? "motion: checking…" : mstats.status === "live" ? `crash detection on · ${mstats.hz} Hz · ${mstats.peakG.toFixed(2)} g` : "crash detection OFF"}
+    <section className={`road ${level}`}>
+      <div className="road-chips">
+        <span className="rchip"><LinkDot s={s.status} />{t(`link.${s.status}`)}</span>
+        <span className="rchip num"><Gauge size={14} />{fix ? t("drive.speed", { n: Math.round(fix.speedKmh) }) : t("drive.gpsWaiting")}</span>
+        {fix && <span className="rchip num"><Crosshair size={14} />{t("drive.accuracy", { n: Math.round(fix.accuracyM) })}</span>}
+        <span className={`rchip ${mstats?.status === "live" ? "rchip-ok" : mstats ? "rchip-bad" : ""}`}><Activity size={14} />
+          {mstats == null ? t("drive.motionChecking") : mstats.status === "live" ? t("drive.motionOn", { hz: mstats.hz, g: mstats.peakG.toFixed(2) }) : t("drive.motionOff")}
         </span>
+        {s.lastLatencyMs != null && <span className="rchip num">{t("drive.relay", { n: s.lastLatencyMs })}</span>}
       </div>
-      {mstats && mstats.status !== "live" && (
-        <div className="note">
-          <p>{motionHelp(mstats.status)}</p>
-          <button onClick={() => { setMstats(null); beginMotion(); }}>Retry motion sensor</button>
+
+      <div className="road-main">
+        <div className="road-status" role="status" aria-live="assertive">
+          {w ? <>
+            <div className="road-what">{t(hazardKey(w.hazard.type))}</div>
+            <div className="road-dist num">{dist(w.bucket)}</div>
+            <div className="road-act">{t("warn.ahead")}</div>
+          </> : <>
+            <div className="road-ok-ring" aria-hidden="true"><i /><i /><i /></div>
+            <div className="road-what">{t("warn.clear")}</div>
+            <div className="road-act">{t("drive.scanning")}</div>
+          </>}
+          {w?.hazard.simulated && <div className="tag">{t("tag.simulated")}</div>}
+        </div>
+        <div className="radar" aria-hidden="true">
+          <span className="radar-km">2 km</span>
+          <div className="radar-track">
+            {radarPct != null && <span className="radar-hazard" style={{ bottom: `${radarPct}%` }} />}
+            <span className="radar-you" />
+          </div>
+          <span className="radar-km">{t("drive.you")}</span>
+        </div>
+      </div>
+
+      {help && (
+        <div className="road-note">
+          <p>{t(help)}</p>
+          <button className="btn btn-on-dark btn-sm" onClick={() => { setMstats(null); beginMotion(); }}>{t("drive.motionRetry")}</button>
         </div>
       )}
-      {note && <p className="note">{note}</p>}
-      <div className="row">
-        <a className="btn sos" href="tel:112">Call 112</a>
-        <button className="ghost" onClick={simulateCrash} disabled={s.status !== "online" || !fix}>Demo: simulate crash</button>
+      {note && <p className="road-note">{t(note.key, note.vars)}</p>}
+
+      <div className="road-bar">
+        <a className="btn btn-danger btn-lg" href="tel:112"><Phone size={18} />{t("drive.call112")}</a>
+        <button className="btn btn-on-dark btn-lg" onClick={simulateCrash} disabled={s.status !== "online" || !fix}><Siren size={18} />{t("drive.demoCrash")}</button>
+        <button className="btn btn-on-dark btn-lg btn-icon" onClick={endDrive} aria-label={t("drive.stop")} title={t("drive.stop")}><Power size={18} /></button>
       </div>
+
       {countdown != null && (
-        <div className="overlay">
-          <h2>Crash detected</h2>
-          <p>Your emergency contacts will be alerted in</p>
-          <div className="count">{countdown}</div>
-          <button className="big" onClick={() => { setCountdown(null); setNote("Glad you're OK. Cars behind are still being warned until you move."); }}>I'm OK</button>
-          <button className="ghost" onClick={() => { setCountdown(null); v.sendEvent("CANCELLED"); setNote("False alarm cancelled."); }}>False alarm</button>
-          <a className="btn sos" href="tel:112">Call 112</a>
+        <div className="countdown" role="alertdialog" aria-labelledby="cd-title">
+          <h2 id="cd-title">{t("drive.countdownTitle")}</h2>
+          <p>{t("drive.countdownBody")}</p>
+          <div className="cd-ring">
+            <svg viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="90" className="cd-bg" /><circle cx="100" cy="100" r="90" className="cd-fg" pathLength={1} style={{ strokeDashoffset: 1 - countdown / COUNTDOWN_S }} /></svg>
+            <span className="count num" aria-live="assertive">{countdown}</span>
+          </div>
+          <button className="btn btn-light btn-xl ok-btn" autoFocus onClick={() => { setCountdown(null); setNote({ key: "drive.noteGlad" }); }}>{t("drive.ok")}</button>
+          <div className="countdown-row">
+            <button className="btn btn-on-dark" onClick={() => { setCountdown(null); v.sendEvent("CANCELLED"); setNote({ key: "drive.noteFalseAlarm" }); }}>{t("drive.falseAlarm")}</button>
+            <a className="btn btn-danger" href="tel:112"><Phone size={16} />{t("drive.call112")}</a>
+          </div>
         </div>
       )}
     </section>

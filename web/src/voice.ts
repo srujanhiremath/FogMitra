@@ -54,15 +54,31 @@ export function clipUrl(type: HazardType, bucket: number, lang: Lang) {
   return `/audio/${lang}/${kind}-${bucket}.mp3`;
 }
 
+// One voice at a time: a newer warning cuts off the one still playing, and the
+// same warning repeated by the server (or a slider wiggle back to the same
+// distance) is not spoken again while it is still fresh.
+let turn = 0;
+let last = { key: "", at: 0 };
+function hush() {
+  for (const a of clipCache.values()) if (!a.paused) { a.pause(); a.currentTime = 0; }
+  if ("speechSynthesis" in window) speechSynthesis.cancel();
+}
+
 export async function speakWarning(type: HazardType, bucket: number, lang: Lang) {
+  const key = type + ":" + bucket + ":" + lang;
+  if (key === last.key && Date.now() - last.at < 8000) return;
+  last = { key, at: Date.now() };
+  const mine = ++turn;
+  hush();
   chime();
   await new Promise((r) => setTimeout(r, 550));
+  if (mine !== turn) return; // a newer warning arrived during the chime
   try {
     const a = clip(clipUrl(type, bucket, lang));
     a.currentTime = 0;
     await a.play();
   } catch {
-    if (!("speechSynthesis" in window)) return;
+    if (mine !== turn || !("speechSynthesis" in window)) return;
     const u = new SpeechSynthesisUtterance(warningText(type, bucket, lang));
     u.lang = lang === "hi" ? "hi-IN" : "en-IN";
     u.rate = 1.05;
