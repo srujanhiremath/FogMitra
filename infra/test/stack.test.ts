@@ -28,9 +28,8 @@ describe("FogMitra stack", () => {
     const fns = Object.values(t.findResources("AWS::Lambda::Function", { Properties: { Architectures: ["arm64"] } }));
     expect(fns.length).toBeGreaterThanOrEqual(2);
   });
-  it("site is private behind CloudFront over HTTPS", () => {
-    t.hasResourceProperties("AWS::CloudFront::Distribution", {
-      DistributionConfig: Match.objectLike({ DefaultCacheBehavior: Match.objectLike({ ViewerProtocolPolicy: "redirect-to-https" }) }),
-    });
+  it("web app is hosted on Amplify with an SPA rewrite", () => {
+    t.hasResourceProperties("AWS::Amplify::App", { Platform: "WEB", CustomRules: Match.arrayWith([Match.objectLike({ Target: "/index.html", Status: "200" })]) });
+    t.resourceCountIs("AWS::Amplify::Branch", 1);
   });
 });

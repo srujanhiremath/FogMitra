@@ -1,10 +1,21 @@
 {
   "name": "fogmitra",
   "private": true,
-  "workspaces": ["packages/*", "services", "infra", "web", "sim"],
+  "workspaces": [
+    "packages/*",
+    "services",
+    "infra",
+    "web",
+    "sim"
+  ],
   "scripts": {
     "test": "npm run test --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present"
   },
-  "engines": { "node": ">=20" }
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "fflate": "^0.8.4"
+  }
 }

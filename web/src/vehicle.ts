@@ -1,0 +1,122 @@
+// A FogMitra vehicle: the client brain shared by the Drive screen (real sensors)
+// and the Try-it screen (virtual cars). Decides locally which hazards matter.
+import {
+  assessHazard, cellAndNeighbours, distanceBucket, encodeGeohash, GEOHASH_PRECISION,
+  DEFAULT_RELEVANCE, warningRangeM, type Hazard, type Me,
+} from "@fogmitra/geo";
+import { IotLink, type LinkStatus } from "./aws/link";
+import type { RuntimeConfig } from "./config";
+
+export interface Warning { hazard: Hazard; distanceM: number; bucket: number; latencyMs: number | null; at: number }
+
+export interface VehicleState {
+  status: LinkStatus;
+  deviceId: string;
+  me: Me | null;
+  hazards: Hazard[];
+  active: Warning | null;   // the nearest relevant hazard right now
+  lastLatencyMs: number | null;
+  silenced: Record<string, string>; // hazardId -> why it was not relevant (for the demo panel)
+}
+
+type PhoneEventType = "CRASH_SUSPECTED" | "CRASH_CONFIRMED" | "CANCELLED" | "HARD_BRAKE" | "STOPPED" | "MOVING";
+
+export class Vehicle {
+  readonly link: IotLink;
+  private hazards = new Map<string, Hazard>();
+  private spoken = new Map<string, number>(); // hazardId -> smallest bucket already announced
+  private latency = new Map<string, number>();
+  private cell = "";
+  private listeners = new Set<(s: VehicleState) => void>();
+  visibilityM: number | null = null;
+  state: VehicleState = { status: "offline", deviceId: "", me: null, hazards: [], active: null, lastLatencyMs: null, silenced: {} };
+  /** Called when a hazard newly becomes relevant or gets closer by a bucket. */
+  onWarn: (w: Warning) => void = () => {};
+
+  constructor(private cfg: RuntimeConfig) {
+    this.link = new IotLink(cfg);
+    this.link.onStatus = (s) => this.patch({ status: s, deviceId: this.link.deviceId });
+    this.link.onMessage = (_t, body) => this.onHazardMessage(body);
+    setInterval(() => this.evaluate(), 1000); // expiry + re-check
+  }
+
+  async start() { await this.link.connect(); this.patch({ deviceId: this.link.deviceId }); }
+  stop() { this.link.close(); }
+
+  subscribe(fn: (s: VehicleState) => void) { this.listeners.add(fn); fn(this.state); return () => this.listeners.delete(fn); }
+
+  setPosition(me: Me) {
+    this.state.me = me;
+    const cell = encodeGeohash(me.lat, me.lon, GEOHASH_PRECISION);
+    if (cell !== this.cell) {
+      this.cell = cell;
+      const cells = cellAndNeighbours(cell);
+      this.link.setSubscriptions(cells.map((c) => `fogmitra/hazard/${c}`));
+      void this.backfill(cells);
+    }
+    this.evaluate();
+  }
+
+  sendEvent(type: PhoneEventType, extra: { simulated?: boolean; detectedAt?: number } = {}) {
+    const me = this.state.me;
+    if (!me) return false;
+    return this.link.publish("event", {
+      type, lat: me.lat, lon: me.lon, heading: me.heading, speedKmh: me.speedKmh,
+      detectedAt: extra.detectedAt ?? Date.now(), simulated: !!extra.simulated,
+    });
+  }
+
+  /** Hazards already active when we arrive in a cell (missed live messages). */
+  private async backfill(cells: string[]) {
+    try {
+      const r = await fetch(`${this.cfg.apiUrl}/hazards?cells=${cells.join(",")}`);
+      const { hazards } = (await r.json()) as { hazards: Hazard[] };
+      for (const h of hazards) if (!this.hazards.has(h.id)) this.hazards.set(h.id, h);
+      this.evaluate();
+    } catch { /* offline: live messages still work */ }
+  }
+
+  private onHazardMessage(body: unknown) {
+    const m = body as { action: string; hazard?: Hazard; id?: string };
+    if (m.action === "upsert" && m.hazard) {
+      const prev = this.hazards.get(m.hazard.id);
+      // Upgrading "sudden stop" to "crash" must be spoken again.
+      if (prev && prev.type !== m.hazard.type) this.spoken.delete(m.hazard.id);
+      this.hazards.set(m.hazard.id, m.hazard);
+      this.latency.set(m.hazard.id, Date.now() - m.hazard.detectedAt);
+    } else if (m.action === "retract" && m.id) {
+      this.hazards.delete(m.id);
+      this.spoken.delete(m.id);
+    }
+    this.evaluate();
+  }
+
+  private evaluate() {
+    const now = Date.now();
+    const me = this.state.me;
+    for (const [id, h] of this.hazards) if (h.expiresAt <= now) { this.hazards.delete(id); this.spoken.delete(id); }
+    let best: Warning | null = null;
+    const silenced: Record<string, string> = {};
+    if (me) {
+      const opts = { ...DEFAULT_RELEVANCE, maxDistanceM: warningRangeM(this.visibilityM) };
+      for (const h of this.hazards.values()) {
+        const r = assessHazard(me, h, now, this.link.deviceId, opts);
+        if (!r.relevant) { silenced[h.id] = r.reason; continue; }
+        const w: Warning = { hazard: h, distanceM: r.distanceM, bucket: distanceBucket(r.distanceM), latencyMs: this.latency.get(h.id) ?? null, at: now };
+        if (!best || w.distanceM < best.distanceM) best = w;
+        const prev = this.spoken.get(h.id);
+        if (prev == null || w.bucket < prev) {
+          this.spoken.set(h.id, w.bucket);
+          this.onWarn(w);
+        }
+      }
+    }
+    const lastLatencyMs = best?.latencyMs ?? this.state.lastLatencyMs;
+    this.patch({ hazards: [...this.hazards.values()], active: best, silenced, lastLatencyMs });
+  }
+
+  private patch(p: Partial<VehicleState>) {
+    this.state = { ...this.state, ...p };
+    for (const l of this.listeners) l(this.state);
+  }
+}

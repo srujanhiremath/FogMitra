@@ -1,5 +1,4 @@
 import * as path from "node:path";
-import * as fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { CfnOutput, Duration, RemovalPolicy, Stack, type StackProps } from "aws-cdk-lib";
 import type { Construct } from "constructs";
@@ -11,13 +10,11 @@ import * as nodejs from "aws-cdk-lib/aws-lambda-nodejs";
 import * as logs from "aws-cdk-lib/aws-logs";
 import * as sqs from "aws-cdk-lib/aws-sqs";
 import * as cognito from "aws-cdk-lib/aws-cognito";
-import * as s3 from "aws-cdk-lib/aws-s3";
-import * as s3deploy from "aws-cdk-lib/aws-s3-deployment";
-import * as cloudfront from "aws-cdk-lib/aws-cloudfront";
-import * as origins from "aws-cdk-lib/aws-cloudfront-origins";
+import * as amplify from "aws-cdk-lib/aws-amplify";
 import * as apigw from "aws-cdk-lib/aws-apigatewayv2";
 import { HttpLambdaIntegration } from "aws-cdk-lib/aws-apigatewayv2-integrations";
 import * as cr from "aws-cdk-lib/custom-resources";
+import * as location from "aws-cdk-lib/aws-location";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "../..");
@@ -119,37 +116,40 @@ export class FogMitraStack extends Stack {
     });
     api.addRoutes({ path: "/hazards", methods: [apigw.HttpMethod.GET], integration: new HttpLambdaIntegration("HazardsInt", apiFn) });
 
-    // ---- Web app: S3 + CloudFront (HTTPS is required for phone motion sensors).
-    const site = new s3.Bucket(this, "Site", {
-      blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
-      enforceSSL: true,
-      removalPolicy: RemovalPolicy.DESTROY,
-      autoDeleteObjects: true,
+    // ---- Web app: Amplify Hosting (HTTPS is required for phone motion sensors).
+    // Files are uploaded by scripts/deploy-web.mjs (manual deployment, no Git connection).
+    const web = new amplify.CfnApp(this, "WebApp", {
+      name: "fogmitra",
+      platform: "WEB",
+      customRules: [{ source: "</^[^.]+$|\\.(?!(css|js|json|svg|png|mp3|webmanifest|map|ico|txt)$)([^.]+$)/>", target: "/index.html", status: "200" }],
     });
-    const cdn = new cloudfront.Distribution(this, "Cdn", {
-      defaultBehavior: {
-        origin: origins.S3BucketOrigin.withOriginAccessControl(site),
-        viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+    const branch = new amplify.CfnBranch(this, "WebMain", { appId: web.attrAppId, branchName: "main", stage: "PRODUCTION" });
+
+    // ---- Amazon Location Service: map tiles for the web app (browser API key, maps only).
+    const mapKey = new location.CfnAPIKey(this, "MapKey", {
+      keyName: `${this.stackName}-maps`,
+      noExpiry: true,
+      restrictions: {
+        allowActions: ["geo-maps:GetTile", "geo-maps:GetStaticMap"],
+        allowResources: [`arn:aws:geo-maps:${region}::provider/default`],
       },
-      defaultRootObject: "index.html",
-      errorResponses: [403, 404].map((s) => ({ httpStatus: s, responseHttpStatus: 200, responsePagePath: "/index.html" })),
-      priceClass: cloudfront.PriceClass.PRICE_CLASS_200, // includes India edge locations
     });
-
-    const runtimeConfig = { region, identityPoolId: pool.ref, iotEndpoint, apiUrl: api.apiEndpoint };
-    const webDist = path.join(root, "web/dist");
-    const sources = [s3deploy.Source.jsonData("config.json", runtimeConfig)];
-    if (fs.existsSync(path.join(webDist, "index.html"))) sources.unshift(s3deploy.Source.asset(webDist));
-    new s3deploy.BucketDeployment(this, "DeploySite", {
-      destinationBucket: site,
-      sources,
-      distribution: cdn,
-      distributionPaths: ["/*"],
-      prune: true,
-      memoryLimit: 512,
+    const mapKeyValue = new cr.AwsCustomResource(this, "MapKeyValue", {
+      onUpdate: {
+        service: "Location",
+        action: "describeKey",
+        parameters: { KeyName: mapKey.keyName },
+        physicalResourceId: cr.PhysicalResourceId.of(`${this.stackName}-maps-key`),
+      },
+      policy: cr.AwsCustomResourcePolicy.fromStatements([new iam.PolicyStatement({ actions: ["geo:DescribeKey"], resources: [mapKey.attrArn] })]),
+      installLatestAwsSdk: false,
     });
+    mapKeyValue.node.addDependency(mapKey);
 
-    new CfnOutput(this, "Url", { value: `https://${cdn.distributionDomainName}` });
+    const runtimeConfig = { region, identityPoolId: pool.ref, iotEndpoint, apiUrl: api.apiEndpoint, mapKey: mapKeyValue.getResponseField("Key") };
+    new CfnOutput(this, "RuntimeConfig", { value: Stack.of(this).toJsonString(runtimeConfig) });
+    new CfnOutput(this, "Url", { value: `https://${branch.branchName}.${web.attrDefaultDomain}` });
+    new CfnOutput(this, "AmplifyAppId", { value: web.attrAppId });
     new CfnOutput(this, "Region", { value: region });
     new CfnOutput(this, "IdentityPoolId", { value: pool.ref });
     new CfnOutput(this, "IotEndpoint", { value: iotEndpoint });
