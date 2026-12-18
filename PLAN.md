@@ -186,3 +186,118 @@ Screen and phone recordings of the working product carry the video; stock footag
 6. **Hosting.** CloudFront and Amplify Hosting are blocked on this account until AWS verifies it, so the web app is served from a private S3 bucket through API Gateway + Lambda over HTTPS.
 7. **Account plan (Dec 18).** The account stays on the AWS Free plan (user decision: no upgrade). SMS and Transcribe are unavailable on it, so contacts are alerted by **SNS email**; SMS is out of scope. A support case is filed for CloudFront verification, the Amplify app limit and Bedrock ("Operation not allowed"). Until it is resolved: API Gateway + S3 hosting, and a template incident summary (no Bedrock). Swap in CloudFront/Bedrock only if the case is approved in time.
 8. **Emergency flow design.** Contacts register their email once (SNS subscription with a per-contact filter policy, confirmed by the contact). After the 10 s countdown the phone sends an `SOS` event over MQTT; the hazard Lambda starts a Step Functions execution named after the incident (one crash = one incident). Each contact is emailed in turn with a short acknowledge link (task token stored in DynamoDB); no acknowledgement in 90 s moves to the next contact. Place name from Amazon Location reverse geocoding.
+
+## 12. Android app, offline radio relay and signed warnings (agreed Dec 18, evening)
+
+These override earlier sections where they conflict (notably: SMS is back in scope, sent from the phone's own SIM).
+
+### 12.1 Why an Android app
+- Browsers grant motion sensors inconsistently (Chrome blocks them silently when its setting is off) and stop all sensors when the screen locks.
+- Browsers cannot broadcast over Bluetooth or Wi-Fi, and cannot send SMS.
+- The app wraps the same web code with Capacitor; native plugins add what browsers can't. The AWS backend is unchanged: the app talks to AWS directly (IoT Core, Cognito, API Gateway).
+- The web app stays for: the judges' Try-it demo, the APK download page, the acknowledge page in alerts, and iPhone users (warnings while the screen is on).
+- Distribution: APK download from the website (QR code). The Play Store comes later; Google requires a review for apps that send SMS.
+
+### 12.2 Warning rules (no false alarms)
+- Cars behind are warned **only on a confirmed crash**: an impact spike AND moving above 25 km/h just before AND near-stationary within 6 s. A spike alone (dropped phone, pothole) never leaves the phone.
+- Cars behind are warned at confirmation, **not after the 10 s countdown**: even if the driver is OK, their car is stopped in fog, and 10 s at 80 km/h is 220 m.
+- The countdown decides whether **family** is contacted.
+
+### 12.3 Emergency contacts by SMS from the driver's own SIM
+- Countdown ends → the phone immediately texts contact 1: name, time, map link, acknowledge link. It also sends the SOS to AWS.
+- Step Functions still runs the escalation: no acknowledgement in 90 s → AWS sends the phone a "text contact N" command over IoT Core → the phone sends it. Email continues in parallel as a backup.
+- Phone offline → it texts all contacts at once (SMS needs only basic signal, no data).
+- Person-to-person SMS from the user's SIM: no DLT registration, no AWS SMS (unavailable on the Free plan).
+- **FogMitra never calls or texts 112 by itself.** Android only lets the phone maker's own software call emergency numbers, and test calls would tie up real emergency lines. A large one-tap 112 button is always on screen.
+
+### 12.4 Offline relay: phone to phone by radio
+"AWS when there's signal; phone-to-phone radio when there isn't."
+1. **Bluetooth LE broadcast**: connectionless, ~0.1 s, no pairing, ~50–150 m. Carries a compact hazard (type, position, heading, age, hop count, key id). It is the instant first alert.
+2. **Google Nearby Connections** (Bluetooth + Wi-Fi): links nearby phones to pass the **full signed warning** and relay it further.
+3. **Wi-Fi Aware** where the phone supports it: connectionless publish/subscribe with a larger payload and longer range. Use it if available; otherwise skip.
+4. **Relay**: a phone that accepts a warning re-broadcasts it, up to 3 hops, so it ripples back through the queue (~150 m per hop). Duplicates are dropped by hazard id.
+5. Receivers run the same "is it behind me?" check as the AWS path.
+6. **Store and forward**: any phone in the chain uploads radio-heard warnings to AWS when it gets signal; AWS then spreads them over 2 km.
+
+### 12.5 Signed warnings (anti-fraud)
+- **AWS root key**: an asymmetric key in AWS KMS (ECC P-256). Its public key is built into the app.
+- **Device key**: each app creates its own key pair in the Android Keystore (hardware-backed where available: the private key can't be copied off the phone).
+- **Certification**: while online, the app sends its public key to the API; a Lambda checks it and asks KMS to sign a short-lived **device certificate** (valid 24 h).
+- **Every warning is signed** by the device key and carries the certificate. Receivers verify both offline against the built-in AWS public key. A warning without a valid chain is ignored on the radio path and rejected by AWS.
+- Further protections:
+  - **Replay protection**: each warning carries a timestamp and sequence number; old or repeated ones are dropped.
+  - **Plausibility checks**: the warning's position must be near the relaying phone's own position (radio range), and the sender's speed and heading must be physically possible.
+  - **Revocation**: AWS keeps a list of revoked device keys (abuse reports); phones download it when online.
+  - **Rate limits**: one device key can't raise more than a few hazards per hour; AWS throttles the rest.
+  - **Corroboration**: a hazard confirmed by a second independent device (a car behind that also stops) is upgraded and shown with higher confidence.
+  - **Key attestation (stretch)**: Android Key Attestation proves the key lives in genuine phone hardware before AWS certifies it.
+- Bluetooth broadcasts are too small for full signatures (31 bytes). They act as a fast "hazard nearby, verifying" alert; the full signed warning follows over Nearby Connections or Wi-Fi Aware. Where the phone supports Bluetooth 5 extended advertising (up to 255 bytes), the signed warning goes in the broadcast itself.
+- Honest limit: this blocks casual fakes and replays; a determined attacker who takes a real app apart could still misuse their own device key until it is revoked.
+
+### 12.6 Cut order if time runs short (Phase B)
+Wi-Fi Aware → key attestation → Nearby Connections (keep Bluetooth) → corroboration.
+Never cut: the Android app, confirmed-crash rule, SMS + escalation, signed warnings on the AWS path, the Bluetooth relay, the video.
+
+## 13. B0: refine the existing product (before Phase B)
+
+Goal: the web product should look and work at the level of incident.io and zero.university: white, calm, neatly laid out, minimal colour, fast, fully bilingual.
+
+### 13.1 Design direction
+- **White is the primary colour.** Near-black text, soft greys, hairline borders, generous whitespace.
+- **One accent colour** (signal amber), used sparingly: main buttons and key numbers. Red appears only for a crash, green only for "road clear".
+- **Typography**: an elegant serif for big headlines (incident.io style) and a clean sans-serif for everything else, both self-hosted (no Google Fonts calls). Hindi uses Noto Sans Devanagari.
+- **One memorable interactive moment** (zero.university style): the landing page opens in fog that clears as you scroll, while the story counts down the seconds to a pile-up.
+- **Exception: the Drive screen stays dark while driving.** A white screen dazzles a driver at 6 AM in fog. It's a high-contrast dark "road mode", entered from a white setup screen.
+
+### 13.2 Screens
+1. **Landing page as a story**:
+   - hero ("In fog, the first crash is survivable. The pile-up is what kills.");
+   - a "6:04 AM" scroll timeline (crash → 4 s → 20 s pile-up, vs FogMitra warning in 0.2 s);
+   - how it works in 3 steps;
+   - live proof (measured relay time, opposite carriageway silent);
+   - built on AWS (architecture diagram, each service's one job);
+   - privacy and safety (anonymous IDs, signed warnings);
+   - roadmap (the native app);
+   - FAQ and honest limits;
+   - footer with credits.
+2. **Try it**: a product-demo panel. Light map on the real Yamuna Expressway, three car cards, and a clean timestamped event timeline.
+3. **Drive**: white setup screen with a live checklist (sound, location, motion sensor, contacts), each ticking green when ready; then dark road mode with one huge status and a Hindi or English voice.
+4. **Contacts**: cleaner add/confirm flow, ready for phone numbers in B3.
+5. **Acknowledge page and alert email**: restyled to match, bilingual.
+6. **Download page**: placeholder now, filled in by B1.
+
+### 13.3 Hindi everywhere
+- Today the Hindi button only changes the spoken voice. Every on-screen string moves into English and Hindi dictionaries (warnings, buttons, help text, errors, landing page).
+- The language choice is remembered, and the page's language tag is set for screen readers and fonts.
+- A test fails if any text exists in one language but not the other.
+
+### 13.4 Performance (measured before and after)
+- Today: one 1.68 MB JavaScript file loads for every page, even the landing page, which has no map.
+- Split by page: the landing page loads without the map and messaging libraries; they load only on Try it and Drive. Result: the landing page's text and layout load in about 97 KB compressed (was 1.68 MB uncompressed for every page).
+- The 3D hero (three.js, about 250 KB compressed) streams in after the page is readable, pauses when scrolled away, and is skipped where WebGL is unavailable. The story runs on real time, so slow phones never drag it out.
+- If a new version is deployed while a tab is open, the app reloads once instead of showing a blank page.
+- Compress text files from our web Lambda (gzip/brotli); keep long-term caching for versioned files.
+- A service worker keeps the app shell and voice clips available offline (also needed in tunnels and fog with weak signal).
+- Load only the selected language's voice clips; connect to AWS earlier on Drive and Try it.
+- Targets (Lighthouse, mobile): Performance ≥ 90, Accessibility ≥ 95, Best Practices ≥ 95.
+
+### 13.5 Code review fixes
+- Clean up timers when screens close (a 1-second timer in the vehicle engine never stops).
+- Move shared pieces (labels, status dots) into shared components.
+- Clear error states: config failed to load, offline banner, AWS reconnecting.
+- Accessibility: warnings announced to screen readers, full keyboard focus, respect "reduced motion", 44 px touch targets, colour contrast checked.
+- Security: restrict the map key to our website's address and localhost.
+
+### 13.6 Order, each with your review
+B0.1 design system and Hindi dictionaries → B0.2 landing page → B0.3 Try it → B0.4 Drive and contacts → B0.5 acknowledge page and email → B0.6 performance and code fixes, with Lighthouse before/after.
+Estimate: about 5–6 hours. B0.1 includes one landing-page hero for you to approve before the rest follows its style.
+
+## 14. Roadmap: the native app (emphasise in the README, video and pitch)
+The hackathon app wraps the web code with Capacitor so it can ship by Sunday. The next version is a **native Android app built from scratch in Kotlin**:
+- **Native APIs directly**: sensors, location, Bluetooth, Nearby Connections, Wi-Fi Aware and SMS, with no web layer in between.
+- **Lower battery use**: a lightweight foreground service, batched sensor reads, and no browser engine running.
+- **Works with the screen locked**: crash detection, warnings and the radio relay keep running in the background.
+- **Faster**: native startup, lower warning latency, and smoother maps.
+- **Hardware-backed security**: keys in Android Keystore/StrongBox with key attestation.
+Further along: an iPhone app, Android Auto, fleet dashboards for truck and bus operators, and integration with highway authorities' helplines and road signs.
+The README, the last 15 seconds of the video, and the pitch show this roadmap clearly.
