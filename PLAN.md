@@ -132,7 +132,7 @@ docs/             architecture diagram, writeup, video script, credits
 - Two-device test (phone + laptop, or two phones).
 - GitHub pushes (commits dated inside the event window).
 - Record and upload the video; fill in the submission form.
-- Decide whether to stop the unused EC2 instance to save credits.
+- (Dropped) The existing EC2 instance stays running; FogMitra never touches pre-existing infra.
 
 ## 7. Demo video (under 3:00)
 
@@ -182,3 +182,5 @@ Screen and phone recordings of the working product carry the video; stock footag
 2. **Demo trigger.** A clearly labelled "Simulate crash" button drives the two-phone demo. A real drop test shows the classifier rejecting a drop.
 3. **Hands-free framing.** The Drive screen needs no touch while moving: voice only, big status, wake lock. README calls FogMitra an extra warning, not a safety system.
 4. **AWS access.** User signs the CLI in with `aws login --profile fogmitra` (short-lived credentials from the browser session). Claude uses `AWS_PROFILE=fogmitra` and never sees keys.
+5. **Hands off existing infra.** Only resources inside the FogMitra CDK stack are created, changed or deleted. The user's running EC2 instance and other existing resources (e.g. the Amplify app `OPED`) are never touched.
+6. **Hosting.** CloudFront and Amplify Hosting are blocked on this account until AWS verifies it, so the web app is served from a private S3 bucket through API Gateway + Lambda over HTTPS.
