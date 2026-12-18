@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MotionDetector, type MotionEvent } from "@fogmitra/geo";
 import { Vehicle, type VehicleState } from "../vehicle";
-import { requestMotionPermission, watchGps, watchMotion, keepAwake, type Fix } from "../sensors";
+import { startMotion, motionHelp, watchGps, keepAwake, type Fix, type MotionHandle, type MotionStats } from "../sensors";
 import { preloadClips, speakWarning, unlockAudio, type Lang } from "../voice";
 import { DISTANCE_BUCKETS } from "@fogmitra/geo";
 import type { RuntimeConfig } from "../config";
@@ -21,6 +21,14 @@ export function Drive({ cfg, lang }: { cfg: RuntimeConfig; lang: Lang }) {
   const crash = useRef<{ at: number; simulated: boolean } | null>(null);
   const langRef = useRef(lang); langRef.current = lang;
   const stopFns = useRef<Array<() => void>>([]);
+  const motion = useRef<MotionHandle | null>(null);
+  const detector = useRef<MotionDetector | null>(null);
+  const [mstats, setMstats] = useState<MotionStats | null>(null);
+  useEffect(() => {
+    if (!running) return;
+    const t = setInterval(() => motion.current && setMstats(motion.current.stats()), 1000);
+    return () => clearInterval(t);
+  }, [running]);
 
   useEffect(() => { const off = v.subscribe(setS); return () => { off(); v.stop(); stopFns.current.forEach((f) => f()); }; }, [v]);
   useEffect(() => { v.onWarn = (w) => void speakWarning(w.hazard.type, w.bucket, langRef.current); }, [v]);
@@ -55,17 +63,25 @@ export function Drive({ cfg, lang }: { cfg: RuntimeConfig; lang: Lang }) {
   async function start() {
     unlockAudio();
     preloadClips(langRef.current, DISTANCE_BUCKETS);
-    const motionOk = await requestMotionPermission().catch(() => false);
-    setRunning(true);
     const det = new MotionDetector();
+    detector.current = det;
+    // Must start inside the tap: iOS shows its permission prompt only then.
+    beginMotion();
+    setRunning(true);
     stopFns.current.push(watchGps((f) => { setFix(f); v.setPosition(f); det.pushGps(f.t, f.speedKmh).forEach(handle); },
       (e) => setNote(`Location: ${e}`)));
-    if (motionOk) stopFns.current.push(watchMotion((t, m) => det.pushAccel(t, m).forEach(handle)));
-    else setNote("Motion sensor unavailable: crash detection is off, warnings still work.");
     const tick = setInterval(() => det.tick(Date.now()).forEach(handle), 1000);
     stopFns.current.push(() => clearInterval(tick));
     stopFns.current.push(await keepAwake());
     await v.start().catch((e) => setNote(`Could not connect: ${e.message}`));
+  }
+
+  function beginMotion() {
+    motion.current?.stop();
+    const m = startMotion((t, mag) => detector.current?.pushAccel(t, mag).forEach(handle));
+    motion.current = m;
+    stopFns.current.push(() => m.stop());
+    void m.ready.then((s) => setMstats(m.stats()));
   }
 
   function simulateCrash() {
@@ -101,7 +117,16 @@ export function Drive({ cfg, lang }: { cfg: RuntimeConfig; lang: Lang }) {
         <span>{fix ? `${Math.round(fix.speedKmh)} km/h` : "waiting for GPS"}</span>
         <span>{fix ? `±${Math.round(fix.accuracyM)} m` : ""}</span>
         {s.lastLatencyMs != null && <span>relay {s.lastLatencyMs} ms</span>}
+        <span className={mstats?.status === "live" ? "sensor-ok" : "sensor-bad"}>
+          {mstats == null ? "motion: checking…" : mstats.status === "live" ? `crash detection on · ${mstats.hz} Hz · ${mstats.peakG.toFixed(2)} g` : "crash detection OFF"}
+        </span>
       </div>
+      {mstats && mstats.status !== "live" && (
+        <div className="note">
+          <p>{motionHelp(mstats.status)}</p>
+          <button onClick={() => { setMstats(null); beginMotion(); }}>Retry motion sensor</button>
+        </div>
+      )}
       {note && <p className="note">{note}</p>}
       <div className="row">
         <a className="btn sos" href="tel:112">Call 112</a>
