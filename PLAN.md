@@ -335,7 +335,9 @@ These override section 12 where they conflict.
 - Relay up to 3 hops, duplicates dropped by id.
 - Optional: the first phone with signal uploads the hazard to AWS (first to cut).
 - Demo mode for filming indoors: simulated positions on the Yamuna Expressway (labelled as simulated); the radio is real.
-- Needs two Android phones. **Open question: their models and Android versions.**
+- Test phones: **Samsung Galaxy M17** and **Samsung Galaxy M32** (Android versions still to confirm: Settings → About phone → Software information).
+  - Use classic 31-byte Bluetooth LE broadcasts only: the M32 may not support Bluetooth 5 extended advertising, so don't rely on it.
+  - Handle both permission models: Android 12+ needs "Nearby devices" (BLUETOOTH_SCAN / ADVERTISE / CONNECT); Android 11 or older needs location permission to scan.
 - If it doesn't work by the cutoff, film what works; the relay heads the roadmap.
 
 ### 15.5 B4: signed warnings on the AWS path (about 2.5 h)
