@@ -36,3 +36,18 @@ describe("decide", () => {
     expect(hazardIdFor("ap-south-1:abc-123")).toMatch(/^hz-[A-Za-z0-9-]+$/);
   });
 });
+
+import { cacheFor, keyFor } from "../src/web.js";
+describe("web file server", () => {
+  it("maps paths to S3 keys and blocks traversal", () => {
+    expect(keyFor("/")).toBe("index.html");
+    expect(keyFor("/drive")).toBe("index.html");
+    expect(keyFor("/assets/index-abc.js")).toBe("assets/index-abc.js");
+    expect(keyFor("/../secret.txt")).toBe("secret.txt");
+  });
+  it("caches hashed assets forever, index never", () => {
+    expect(cacheFor("assets/x.js")).toContain("immutable");
+    expect(cacheFor("index.html")).toBe("no-cache");
+    expect(cacheFor("config.json")).toBe("no-cache");
+  });
+});

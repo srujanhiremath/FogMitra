@@ -1,4 +1,5 @@
 import * as path from "node:path";
+import * as fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { CfnOutput, Duration, RemovalPolicy, Stack, type StackProps } from "aws-cdk-lib";
 import type { Construct } from "constructs";
@@ -10,7 +11,8 @@ import * as nodejs from "aws-cdk-lib/aws-lambda-nodejs";
 import * as logs from "aws-cdk-lib/aws-logs";
 import * as sqs from "aws-cdk-lib/aws-sqs";
 import * as cognito from "aws-cdk-lib/aws-cognito";
-import * as amplify from "aws-cdk-lib/aws-amplify";
+import * as s3 from "aws-cdk-lib/aws-s3";
+import * as s3deploy from "aws-cdk-lib/aws-s3-deployment";
 import * as apigw from "aws-cdk-lib/aws-apigatewayv2";
 import { HttpLambdaIntegration } from "aws-cdk-lib/aws-apigatewayv2-integrations";
 import * as cr from "aws-cdk-lib/custom-resources";
@@ -116,15 +118,6 @@ export class FogMitraStack extends Stack {
     });
     api.addRoutes({ path: "/hazards", methods: [apigw.HttpMethod.GET], integration: new HttpLambdaIntegration("HazardsInt", apiFn) });
 
-    // ---- Web app: Amplify Hosting (HTTPS is required for phone motion sensors).
-    // Files are uploaded by scripts/deploy-web.mjs (manual deployment, no Git connection).
-    const web = new amplify.CfnApp(this, "WebApp", {
-      name: "fogmitra",
-      platform: "WEB",
-      customRules: [{ source: "</^[^.]+$|\\.(?!(css|js|json|svg|png|mp3|webmanifest|map|ico|txt)$)([^.]+$)/>", target: "/index.html", status: "200" }],
-    });
-    const branch = new amplify.CfnBranch(this, "WebMain", { appId: web.attrAppId, branchName: "main", stage: "PRODUCTION" });
-
     // ---- Amazon Location Service: map tiles for the web app (browser API key, maps only).
     const mapKey = new location.CfnAPIKey(this, "MapKey", {
       keyName: `${this.stackName}-maps`,
@@ -147,9 +140,25 @@ export class FogMitraStack extends Stack {
     mapKeyValue.node.addDependency(mapKey);
 
     const runtimeConfig = { region, identityPoolId: pool.ref, iotEndpoint, apiUrl: api.apiEndpoint, mapKey: mapKeyValue.getResponseField("Key") };
-    new CfnOutput(this, "RuntimeConfig", { value: Stack.of(this).toJsonString(runtimeConfig) });
-    new CfnOutput(this, "Url", { value: `https://${branch.branchName}.${web.attrDefaultDomain}` });
-    new CfnOutput(this, "AmplifyAppId", { value: web.attrAppId });
+
+    // ---- Web app: private S3 bucket served over the API HTTPS domain by a small Lambda.
+    // (CloudFront and Amplify Hosting need account verification on new AWS accounts.)
+    const site = new s3.Bucket(this, "Site", {
+      blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
+      enforceSSL: true,
+      removalPolicy: RemovalPolicy.DESTROY,
+      autoDeleteObjects: true,
+    });
+    const webFn = fn("WebFn", "web.ts", { SITE_BUCKET: site.bucketName });
+    site.grantRead(webFn);
+    const webInt = new HttpLambdaIntegration("WebInt", webFn);
+    api.addRoutes({ path: "/", methods: [apigw.HttpMethod.GET], integration: webInt });
+    api.addRoutes({ path: "/{proxy+}", methods: [apigw.HttpMethod.GET], integration: webInt });
+    const webDist = path.join(root, "web/dist");
+    const sources = [s3deploy.Source.jsonData("config.json", runtimeConfig)];
+    if (fs.existsSync(path.join(webDist, "index.html"))) sources.unshift(s3deploy.Source.asset(webDist, { exclude: ["config.json"] }));
+    new s3deploy.BucketDeployment(this, "DeploySite", { destinationBucket: site, sources, prune: true, memoryLimit: 512 });
+    new CfnOutput(this, "Url", { value: api.apiEndpoint });
     new CfnOutput(this, "Region", { value: region });
     new CfnOutput(this, "IdentityPoolId", { value: pool.ref });
     new CfnOutput(this, "IotEndpoint", { value: iotEndpoint });

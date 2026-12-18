@@ -2,6 +2,7 @@
   "name": "@fogmitra/infra",
   "version": "0.1.0",
   "private": true,
+  "type": "module",
   "scripts": {
     "cdk": "cdk",
     "synth": "cdk synth --quiet",

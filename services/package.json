@@ -8,15 +8,16 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@fogmitra/geo": "*",
     "@aws-sdk/client-dynamodb": "^3.900.0",
+    "@aws-sdk/client-iot-data-plane": "^3.900.0",
+    "@aws-sdk/client-s3": "^3.1193.0",
     "@aws-sdk/lib-dynamodb": "^3.900.0",
-    "@aws-sdk/client-iot-data-plane": "^3.900.0"
+    "@fogmitra/geo": "*"
   },
   "devDependencies": {
-    "vitest": "^4.0.0",
-    "typescript": "^5.9.0",
+    "@types/aws-lambda": "^8.10.150",
     "@types/node": "^22.0.0",
-    "@types/aws-lambda": "^8.10.150"
+    "typescript": "^5.9.0",
+    "vitest": "^4.0.0"
   }
 }

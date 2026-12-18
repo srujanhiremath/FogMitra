@@ -28,8 +28,8 @@ describe("FogMitra stack", () => {
     const fns = Object.values(t.findResources("AWS::Lambda::Function", { Properties: { Architectures: ["arm64"] } }));
     expect(fns.length).toBeGreaterThanOrEqual(2);
   });
-  it("web app is hosted on Amplify with an SPA rewrite", () => {
-    t.hasResourceProperties("AWS::Amplify::App", { Platform: "WEB", CustomRules: Match.arrayWith([Match.objectLike({ Target: "/index.html", Status: "200" })]) });
-    t.resourceCountIs("AWS::Amplify::Branch", 1);
+  it("web app is served from a private bucket", () => {
+    t.hasResourceProperties("AWS::S3::Bucket", { PublicAccessBlockConfiguration: Match.objectLike({ BlockPublicAcls: true, RestrictPublicBuckets: true }) });
+    t.hasResourceProperties("AWS::ApiGatewayV2::Route", { RouteKey: "GET /{proxy+}" });
   });
 });
