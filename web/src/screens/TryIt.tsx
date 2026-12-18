@@ -4,7 +4,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { destination, type Me } from "@fogmitra/geo";
 import { Vehicle, type VehicleState } from "../vehicle";
-import { speakWarning, unlockAudio, type Lang } from "../voice";
+import { preloadClips, speakWarning, unlockAudio, type Lang } from "../voice";
+import { DISTANCE_BUCKETS } from "@fogmitra/geo";
 import type { RuntimeConfig } from "../config";
 import { FogMap, type MapMarker } from "../FogMap";
 
@@ -55,6 +56,7 @@ export function TryIt({ cfg, lang }: { cfg: RuntimeConfig; lang: Lang }) {
 
   async function start() {
     unlockAudio();
+    preloadClips(langRef.current, DISTANCE_BUCKETS);
     setStarted(true);
     addLog("Connecting three anonymous phones to AWS IoT Core…");
     await Promise.all([a.start(), b.start(), c.start()]);

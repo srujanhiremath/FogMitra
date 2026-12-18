@@ -3,7 +3,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { MotionDetector, type MotionEvent } from "@fogmitra/geo";
 import { Vehicle, type VehicleState } from "../vehicle";
 import { requestMotionPermission, watchGps, watchMotion, keepAwake, type Fix } from "../sensors";
-import { speakWarning, unlockAudio, type Lang } from "../voice";
+import { preloadClips, speakWarning, unlockAudio, type Lang } from "../voice";
+import { DISTANCE_BUCKETS } from "@fogmitra/geo";
 import type { RuntimeConfig } from "../config";
 import { label, Dot } from "./TryIt";
 
@@ -43,6 +44,7 @@ export function Drive({ cfg, lang }: { cfg: RuntimeConfig; lang: Lang }) {
 
   async function start() {
     unlockAudio();
+    preloadClips(langRef.current, DISTANCE_BUCKETS);
     const motionOk = await requestMotionPermission().catch(() => false);
     setRunning(true);
     const det = new MotionDetector();

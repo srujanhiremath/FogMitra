@@ -70,3 +70,8 @@ export async function speakWarning(type: HazardType, bucket: number, lang: Lang)
     speechSynthesis.speak(u);
   }
 }
+
+/** Load every clip for a language up front, so the first warning plays with zero delay. */
+export function preloadClips(lang: Lang, buckets: readonly number[]) {
+  for (const t of ["CRASH", "HARD_BRAKE", "STOPPED"] as HazardType[]) for (const b of buckets) clip(clipUrl(t, b, lang)).load();
+}
