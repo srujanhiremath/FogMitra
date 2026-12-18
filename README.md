@@ -2,7 +2,7 @@
 
 > In fog, the first crash is survivable. The pile-up is what kills. **FogMitra tells the cars behind.**
 
-**Live app:** _LIVE_URL_ · **Demo video (under 3 min):** _VIDEO_URL_
+**Live app:** https://au47cadzq4.execute-api.ap-south-1.amazonaws.com · **Demo video (under 3 min):** _VIDEO_URL_
 
 A family is driving home on the Yamuna Expressway at 6 AM. Visibility is 30 metres. 800 metres ahead, a car has just hit a truck. They cannot see it, and nobody can tell them in time.
 

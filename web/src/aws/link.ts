@@ -46,7 +46,7 @@ export class IotLink {
       this.setStatus("offline");
       setTimeout(() => this.connect().catch(() => this.setStatus("offline")), 2000);
     });
-    if (this.subs.size) client.subscribe([...this.subs], { qos: 1 });
+    if (this.subs.size) this.subscribeChunked(client, [...this.subs]);
     this.setStatus("online");
     // Credentials last an hour; reconnect with fresh ones a few minutes early.
     clearTimeout(this.refreshTimer);
@@ -61,8 +61,13 @@ export class IotLink {
     const remove = [...this.subs].filter((t) => !want.has(t));
     this.subs = want;
     if (!this.client?.connected) return;
-    if (remove.length) this.client.unsubscribe(remove);
-    if (add.length) this.client.subscribe(add, { qos: 1 });
+    for (const part of chunks(remove)) this.client.unsubscribe(part);
+    this.subscribeChunked(this.client, add);
+  }
+
+  /** AWS IoT Core accepts at most 8 topic filters per SUBSCRIBE; more closes the connection. */
+  private subscribeChunked(client: MqttClient, topics: string[]) {
+    for (const part of chunks(topics)) client.subscribe(part, { qos: 1 });
   }
 
   publish(kind: "event" | "telemetry", body: unknown, qos: 0 | 1 = 1) {
@@ -80,4 +85,10 @@ export class IotLink {
   }
 
   private setStatus(s: LinkStatus) { this.status = s; this.onStatus(s); }
+}
+
+export function chunks<T>(xs: T[], n = 8): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < xs.length; i += n) out.push(xs.slice(i, i + n));
+  return out;
 }

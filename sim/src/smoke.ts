@@ -26,7 +26,8 @@ console.log("connected:", a.id.slice(-8), b.id.slice(-8), c.id.slice(-8));
 const meB: Me = { ...destination(CRASH, ROAD + 180, 800), heading: ROAD, speedKmh: 80 };
 const meC: Me = { ...destination(CRASH, ROAD, 800), heading: (ROAD + 180) % 360, speedKmh: 80 };
 const topics = cellAndNeighbours(encodeGeohash(CRASH.lat, CRASH.lon, GEOHASH_PRECISION)).map((x) => `fogmitra/hazard/${x}`);
-await Promise.all([b, c].map((x) => x.client.subscribeAsync(topics, { qos: 1 })));
+// AWS IoT Core: at most 8 topic filters per SUBSCRIBE.
+for (const x of [b, c]) for (let i = 0; i < topics.length; i += 8) await x.client.subscribeAsync(topics.slice(i, i + 8), { qos: 1 });
 
 // Try publishing as someone else: the IAM policy must refuse it (connection gets dropped).
 const lat: number[] = [];
