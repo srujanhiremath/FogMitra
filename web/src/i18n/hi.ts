@@ -216,6 +216,7 @@ export const hi: Record<Key, string> = {
   "try.range": "A से दूरी",
   "try.near": "200 मीटर",
   "try.far": "2.5 किमी",
+  "drive.close": "बंद करें",
   "hazard.CRASH": "टक्कर",
   "hazard.HARD_BRAKE": "अचानक ब्रेक",
   "hazard.STOPPED": "रुका हुआ वाहन",

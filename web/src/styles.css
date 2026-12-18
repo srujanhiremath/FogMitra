@@ -1081,3 +1081,72 @@ input[type="range"] { width: 100%; accent-color: var(--ink); }
   .try2-grid { grid-template-rows: minmax(0, 1fr); }
 }
 @media (min-width: 1500px) { .try2-grid { grid-template-columns: minmax(0, 1fr) 420px 340px; } }
+
+/* ---------- hero labels v2: dark "live" annotations, clearly not page text ---------- */
+.tag3d > span { gap: 8px; padding: 7px 12px 7px 10px; border-radius: 10px; font-size: 12.5px; font-weight: 600; letter-spacing: .005em; color: #fff;
+  background: rgba(17,18,20,.86); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  box-shadow: inset 3px 0 0 var(--c), 0 12px 26px -12px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.06); }
+.tag-crash > span, .tag-stopped > span { color: #fff; }
+.tag3d > span i { width: 7px; height: 7px; background: var(--c); box-shadow: 0 0 0 0 var(--c); animation: tagBeat 1.6s ease-out infinite; }
+@keyframes tagBeat { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--c) 70%, transparent); } 100% { box-shadow: 0 0 0 7px transparent; } }
+.tag3d > span::after { width: 1.5px; height: 16px; background: rgba(17,18,20,.75); opacity: 1; }
+.tag3d::before { content: ""; position: absolute; left: -4px; top: -4px; width: 8px; height: 8px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 3px rgba(255,255,255,.85); opacity: 0; transition: opacity .3s; }
+.tag3d.is-on::before { opacity: 1; }
+.tag3d.is-below > span { bottom: auto; top: var(--drop, 18px); transform: translate(-50%, -6px) scale(.92); }
+.tag3d.is-below.is-on > span { transform: translate(-50%, 0) scale(1); }
+.tag3d.is-below > span::after { top: auto; bottom: 100%; height: var(--drop, 18px); }
+:lang(hi) .tag3d > span { font-size: 13px; }
+
+/* ---------- hero on phones: no phone mockup, the crash scene gets the space ---------- */
+@media (max-width: 900px) {
+  .hero-phone { display: none; }
+  .hero { min-height: 100svh; }
+  .hero-tags { display: block; }
+  .tag3d > span { font-size: 11.5px; padding: 6px 10px 6px 9px; }
+}
+
+/* ---------- Drive: one colour, one fixed screen ---------- */
+html[data-route="drive"], html[data-route="drive"] body { background: #0b0c0e; color-scheme: dark; }
+html.is-driving, html.is-driving body { overflow: hidden; overscroll-behavior: none; }
+body { overflow-x: clip; }
+.route-drive .start-btn { background: #f2f2f0; color: #111214; box-shadow: 0 14px 34px -16px rgba(255,255,255,.35); }
+.route-drive .start-btn:hover { background: #fff; }
+@media (max-width: 900px) {
+  .drive-setup { padding-block: 20px 40px; }
+  .setup-main { gap: 18px; }
+  .route-drive .start-btn { position: sticky; bottom: max(14px, env(safe-area-inset-bottom)); z-index: 5; box-shadow: 0 0 0 10px #0b0c0e, 0 -24px 30px 6px #0b0c0e; }
+  .checklist-card li { padding: 12px 14px; gap: 12px; }
+  .check-icon { width: 34px; height: 34px; }
+}
+.road { position: fixed; inset: 0; z-index: 1200; height: 100dvh; min-height: 0; display: flex; flex-direction: column; gap: 12px; overflow: hidden;
+  padding: max(14px, env(safe-area-inset-top)) max(16px, calc(50% - 560px)) max(14px, env(safe-area-inset-bottom)); }
+.road-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.road-head .wordmark { color: #f2f2f0; }
+.road-chips { justify-content: flex-start; gap: 6px; }
+.road .rchip { height: 30px; padding: 0 11px; font-size: 12.5px; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.road-main { flex: 1; min-height: 0; grid-template-columns: minmax(0, 1fr) 40px; }
+.road-status { min-height: 0; overflow: hidden; }
+.road-what { font-size: clamp(26px, min(7vw, 6dvh), 52px); line-height: 1.1; }
+.road-dist { font-size: min(27vw, 22dvh, 220px); }
+.road-act { font-size: clamp(15px, min(4.2vw, 2.6dvh), 24px); }
+.road-ok-ring { width: min(120px, 15dvh); height: min(120px, 15dvh); margin-bottom: min(18px, 2dvh); }
+.road-alert { display: flex; align-items: center; gap: 10px; width: 100%; padding: 12px 14px; border-radius: 14px; text-align: left; cursor: pointer;
+  background: rgba(255,178,36,.08); border: 1px solid rgba(255,178,36,.28); color: #ffd38a; font: 500 14px/1.35 var(--sans); }
+.road-alert > span { flex: 1; min-width: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.road-alert > svg { flex: none; }
+.road-sheet { position: fixed; inset: 0; z-index: 1250; display: flex; align-items: flex-end; justify-content: center; padding: 16px max(16px, env(safe-area-inset-bottom)); background: rgba(0,0,0,.6); animation: fadeIn .2s ease; }
+.road-sheet-card { width: min(520px, 100%); display: grid; gap: 18px; padding: 22px; border-radius: 22px; background: #15161a; border: 1px solid #26282d; color: #e6e6e3; font-size: 16px; line-height: 1.55; animation: sheetUp .3s cubic-bezier(.2,.8,.2,1); }
+.road-sheet-row { display: flex; gap: 10px; flex-wrap: wrap; }
+@keyframes sheetUp { from { transform: translateY(24px); opacity: 0; } }
+@keyframes fadeIn { from { opacity: 0; } }
+.countdown { z-index: 1300; }
+@media (max-width: 640px) { .road-main { grid-template-columns: minmax(0, 1fr) 30px; } .road-bar .btn-lg { height: 52px; } }
+/* phones: compact copy, then room for the crash scene underneath */
+@media (max-width: 900px) { .hero { min-height: 0; padding-bottom: 44svh; } }
+@media (max-width: 640px) {
+  .hero-copy { gap: 14px; }
+  .hero-copy .lead { font-size: 15px; line-height: 1.55; }
+  .hero-copy .cta-row { flex-wrap: nowrap; gap: 8px; }
+  .hero-copy .cta-row .btn-lg { height: 46px; padding: 0 15px; font-size: 14px; gap: 6px; }
+  .hero-copy .cta-row .btn-lg svg { width: 16px; height: 16px; }
+}

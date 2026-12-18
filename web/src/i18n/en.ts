@@ -214,6 +214,7 @@ export const en = {
   "try.range": "Distance behind A",
   "try.near": "200 m",
   "try.far": "2.5 km",
+  "drive.close": "Close",
   "hazard.CRASH": "Crash",
   "hazard.HARD_BRAKE": "Sudden stop",
   "hazard.STOPPED": "Stopped vehicle",

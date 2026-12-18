@@ -9,7 +9,8 @@ import type { RuntimeConfig } from "../config";
 import { Contacts, loadContacts, loadName } from "../contacts";
 import { useLang, type Key } from "../i18n";
 import { hazardKey, LinkDot } from "../components";
-import { Volume2, MapPin, Activity, Users, Phone, Siren, Power, Gauge, Crosshair } from "lucide-react";
+import { Volume2, MapPin, Activity, Users, Phone, Siren, Power, Gauge, Crosshair, TriangleAlert, ChevronRight } from "lucide-react";
+import { Wordmark } from "../ui/Logo";
 
 type Perm = "ok" | "ask" | "bad";
 function useLocationPerm(): Perm {
@@ -43,6 +44,12 @@ export function Drive({ cfg }: { cfg: RuntimeConfig }) {
   const motion = useRef<MotionHandle | null>(null);
   const detector = useRef<MotionDetector | null>(null);
   const [mstats, setMstats] = useState<MotionStats | null>(null);
+  const [sheet, setSheet] = useState(false);
+  // Road mode is one fixed screen: the page behind it must not scroll.
+  useEffect(() => {
+    document.documentElement.classList.toggle("is-driving", running);
+    return () => document.documentElement.classList.remove("is-driving");
+  }, [running]);
   const locPerm = useLocationPerm();
   const [nContacts, setNContacts] = useState(() => loadContacts().filter((c) => c.confirmed).length);
   useEffect(() => { if (running) return; const id = setInterval(() => setNContacts(loadContacts().filter((c) => c.confirmed).length), 2000); return () => clearInterval(id); }, [running]);
@@ -162,10 +169,14 @@ export function Drive({ cfg }: { cfg: RuntimeConfig }) {
   const level = w ? (w.hazard.type === "CRASH" ? "is-crash" : "is-warn") : "is-clear";
   // where the hazard sits on the 2 km "radar"
   const radarPct = w ? Math.min(100, (w.bucket / 2000) * 100) : null;
+  const issue = help ? { text: t(help), retry: true } : note ? { text: t(note.key, note.vars), retry: false } : null;
   return (
     <section className={`road ${level}`}>
-      <div className="road-chips">
+      <div className="road-head">
+        <Wordmark size={24} />
         <span className="rchip"><LinkDot s={s.status} />{t(`link.${s.status}`)}</span>
+      </div>
+      <div className="road-chips">
         <span className="rchip num"><Gauge size={14} />{fix ? t("drive.speed", { n: Math.round(fix.speedKmh) }) : t("drive.gpsWaiting")}</span>
         {fix && <span className="rchip num"><Crosshair size={14} />{t("drive.accuracy", { n: Math.round(fix.accuracyM) })}</span>}
         <span className={`rchip ${mstats?.status === "live" ? "rchip-ok" : mstats ? "rchip-bad" : ""}`}><Activity size={14} />
@@ -197,19 +208,29 @@ export function Drive({ cfg }: { cfg: RuntimeConfig }) {
         </div>
       </div>
 
-      {help && (
-        <div className="road-note">
-          <p>{t(help)}</p>
-          <button className="btn btn-on-dark btn-sm" onClick={() => { setMstats(null); beginMotion(); }}>{t("drive.motionRetry")}</button>
-        </div>
+      {issue && (
+        <button className="road-alert" onClick={() => setSheet(true)}>
+          <TriangleAlert size={18} /><span>{issue.text}</span><ChevronRight size={18} />
+        </button>
       )}
-      {note && <p className="road-note">{t(note.key, note.vars)}</p>}
 
       <div className="road-bar">
         <a className="btn btn-danger btn-lg" href="tel:112"><Phone size={18} />{t("drive.call112")}</a>
         <button className="btn btn-on-dark btn-lg" onClick={simulateCrash} disabled={s.status !== "online" || !fix}><Siren size={18} />{t("drive.demoCrash")}</button>
         <button className="btn btn-on-dark btn-lg btn-icon" onClick={endDrive} aria-label={t("drive.stop")} title={t("drive.stop")}><Power size={18} /></button>
       </div>
+
+      {sheet && issue && (
+        <div className="road-sheet" role="dialog" aria-modal="true" onClick={() => setSheet(false)}>
+          <div className="road-sheet-card" onClick={(e) => e.stopPropagation()}>
+            <p>{issue.text}</p>
+            <div className="road-sheet-row">
+              {issue.retry && <button className="btn btn-light" onClick={() => { setSheet(false); setMstats(null); beginMotion(); }}>{t("drive.motionRetry")}</button>}
+              <button className="btn btn-on-dark" onClick={() => setSheet(false)}>{t("drive.close")}</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {countdown != null && (
         <div className="countdown" role="alertdialog" aria-labelledby="cd-title">

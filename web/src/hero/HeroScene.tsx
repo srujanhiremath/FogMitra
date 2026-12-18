@@ -535,9 +535,17 @@ function Marks() {
 
 /** Pins HTML callouts to points in the scene, each shown during its part of the story. */
 function Tags({ tags }: { tags: { current: Array<HTMLDivElement | null> } }) {
-  const { camera, size } = useThree();
+  const { camera, size, gl } = useThree();
   const v = useMemo(() => new THREE.Vector3(), []);
+  // the lowest point of the headline, text and buttons, in canvas pixels:
+  // labels never sit above it, so they can't mix with the page's own text
+  const floor = useRef({ y: 0, n: 0 });
   useFrame(() => {
+    if (floor.current.n-- <= 0) {
+      const copy = document.querySelector(".hero-copy .fine") ?? document.querySelector(".hero-copy");
+      const top = gl.domElement.getBoundingClientRect().top;
+      floor.current = { y: copy ? copy.getBoundingClientRect().bottom - top + 14 : 0, n: 30 };
+    }
     const t = heroClock.t;
     const ph = phaseAt(t);
     const w = wreckAt(t);
@@ -560,7 +568,13 @@ function Tags({ tags }: { tags: { current: Array<HTMLDivElement | null> } }) {
       v.set(x, y, z).project(camera);
       const vis = show && v.z < 1 && Math.abs(v.x) < 0.95 && v.y < 0.9 && v.y > -0.95;
       el.classList.toggle("is-on", vis);
-      if (vis) el.style.transform = `translate3d(${((v.x + 1) / 2 * size.width).toFixed(1)}px, ${((1 - v.y) / 2 * size.height).toFixed(1)}px, 0)`;
+      if (!vis) return;
+      const ax = (v.x + 1) / 2 * size.width, ay = (1 - v.y) / 2 * size.height;
+      // room above the object for the label? otherwise hang it below the page text, pointing up
+      const below = ay - 56 < floor.current.y;
+      el.classList.toggle("is-below", below);
+      el.style.setProperty("--drop", `${Math.max(18, Math.min(150, floor.current.y - ay)).toFixed(0)}px`);
+      el.style.transform = `translate3d(${ax.toFixed(1)}px, ${ay.toFixed(1)}px, 0)`;
     });
   });
   return null;
@@ -704,16 +718,24 @@ function Director({ scroll }: { scroll: { current: number } }) {
   const frozen = useMemo(() => { const x = new URLSearchParams(location.search).get("heroT"); return x == null ? null : +x; }, []);
 
   const size = useThree((st) => st.size);
+  const gl = useThree((st) => st.gl);
   useEffect(() => { scene.fog = new THREE.FogExp2(FOG, 0.03); scene.background = skyTexture(); }, [scene]);
   // The canvas fills the whole hero; keep the road framed in its lower 70% and show sky above.
   useEffect(() => {
     const cam = camera as THREE.PerspectiveCamera & { manual?: boolean };
     cam.manual = true;
-    const lift = 0.3, fullH = size.height * (1 - lift);
+    // On phones the text fills the top of the hero: frame the road below it.
+    let lift = 0.3;
+    if (size.width < 900) {
+      const copy = document.querySelector(".hero-copy .fine") ?? document.querySelector(".hero-copy");
+      const top = gl.domElement.getBoundingClientRect().top;
+      if (copy) lift = Math.min(0.6, Math.max(0.3, (copy.getBoundingClientRect().bottom - top) / size.height - 0.1));
+    }
+    const fullH = size.height * (1 - lift);
     cam.aspect = size.width / fullH;
     cam.setViewOffset(size.width, fullH, 0, -size.height * lift, size.width, size.height);
     cam.updateProjectionMatrix();
-  }, [camera, size]);
+  }, [camera, size, gl]);
 
   useFrame((_, dt) => {
     // real time, so the story keeps its pace even on a slow phone

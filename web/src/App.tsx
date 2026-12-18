@@ -63,6 +63,11 @@ function Shell() {
     f(); addEventListener("scroll", f, { passive: true });
     return () => removeEventListener("scroll", f);
   }, [route]);
+  useEffect(() => {
+    const r = route.slice(2) || "home";
+    document.documentElement.dataset.route = r;
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", r === "drive" ? "#0b0c0e" : "#ffffff");
+  }, [route]);
   const needsAws = route !== "#/";
   useEffect(() => { if (needsAws && !cfg) loadConfig().then(setCfg, () => setErr(true)); }, [needsAws, cfg]);
 
