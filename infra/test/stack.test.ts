@@ -33,3 +33,17 @@ describe("FogMitra stack", () => {
     t.hasResourceProperties("AWS::ApiGatewayV2::Route", { RouteKey: "GET /{proxy+}" });
   });
 });
+
+describe("emergency lifecycle", () => {
+  const sm = Object.values(t.findResources("AWS::StepFunctions::StateMachine"))[0] as { Properties: { DefinitionString: unknown } };
+  const def = JSON.stringify(sm.Properties.DefinitionString);
+  it("waits for a contact's acknowledgement with a 90 s timeout, then escalates", () => {
+    expect(def).toContain("waitForTaskToken");
+    expect(def).toContain('\\"TimeoutSeconds\\":90');
+    expect(def).toContain("States.Timeout");
+    expect(def).toContain("States.MathAdd($.index, 1)");
+  });
+  it("alerts contacts by SNS email (no SMS on this account)", () => {
+    t.resourceCountIs("AWS::SNS::Topic", 1);
+  });
+});

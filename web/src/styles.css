@@ -68,3 +68,14 @@ button:focus-visible, .btn:focus-visible, a:focus-visible { outline: 3px solid v
 .overlay .count { font-size: 120px; font-weight: 900; color: var(--red); font-variant-numeric: tabular-nums; }
 .overlay .big { background: var(--green); border-color: var(--green); color: #04140b; font-size: 24px; min-width: 240px; }
 @media (prefers-reduced-motion: reduce) { .drive.red, .mk.pulse .lbl { animation: none; } }
+
+.contacts { margin-top: 28px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+.contacts h3 { margin: 0 0 4px; }
+.contacts ol { padding-left: 20px; display: grid; gap: 8px; }
+.contacts li span { margin-right: 8px; }
+.field { display: grid; gap: 6px; font-size: 14px; color: var(--mut); margin: 10px 0; }
+input { font: inherit; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; min-height: 44px; }
+.add { display: flex; gap: 8px; flex-wrap: wrap; } .add input { flex: 1; min-width: 200px; }
+.ok-chip, .wait-chip { font-size: 12px; padding: 3px 8px; border-radius: 99px; }
+.ok-chip { background: #0f2a1d; color: var(--green); } .wait-chip { background: #2a2110; color: var(--amber); }
+.small-btn { min-height: 32px; padding: 4px 10px; font-size: 13px; }

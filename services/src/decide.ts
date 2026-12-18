@@ -5,6 +5,7 @@ import type { PhoneEvent } from "./events.js";
 export type Decision =
   | { kind: "publish"; hazard: Hazard; cell: string; startEmergency: boolean }
   | { kind: "retract"; hazardId: string; cell: string; reason: string }
+  | { kind: "sos"; incidentId: string; contacts: string[] }
   | { kind: "ignore"; reason: string };
 
 const HAZARD_FOR: Partial<Record<PhoneEvent["type"], HazardType>> = {
@@ -26,6 +27,10 @@ export function hazardIdFor(deviceId: string): string {
 export function decide(e: PhoneEvent): Decision {
   const cell = encodeGeohash(e.lat, e.lon, GEOHASH_PRECISION);
   const id = hazardIdFor(e.deviceId);
+  if (e.type === "SOS") {
+    if (!e.contacts?.length) return { kind: "ignore", reason: "SOS without contacts" };
+    return { kind: "sos", incidentId: incidentIdFor(e.deviceId, e.detectedAt), contacts: e.contacts };
+  }
   if (e.type === "CANCELLED" || e.type === "MOVING") {
     return { kind: "retract", hazardId: id, cell, reason: e.type };
   }
@@ -47,4 +52,14 @@ export function decide(e: PhoneEvent): Decision {
       simulated: e.simulated,
     },
   };
+}
+
+/**
+ * One crash = one incident. The id is the Step Functions execution name, which
+ * must be unique: repeated SOS messages for the same crash (same device, same
+ * minute) collide and are rejected by Step Functions instead of alerting twice.
+ */
+export function incidentIdFor(deviceId: string, detectedAt: number): string {
+  const minute = Math.floor(detectedAt / 60000);
+  return `inc-${deviceId.replace(/[^A-Za-z0-9-]/g, "").slice(-20)}-${minute}`;
 }

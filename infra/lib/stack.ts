@@ -17,6 +17,9 @@ import * as apigw from "aws-cdk-lib/aws-apigatewayv2";
 import { HttpLambdaIntegration } from "aws-cdk-lib/aws-apigatewayv2-integrations";
 import * as cr from "aws-cdk-lib/custom-resources";
 import * as location from "aws-cdk-lib/aws-location";
+import * as sns from "aws-cdk-lib/aws-sns";
+import * as sfn from "aws-cdk-lib/aws-stepfunctions";
+import * as tasks from "aws-cdk-lib/aws-stepfunctions-tasks";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "../..");
@@ -112,9 +115,8 @@ export class FogMitraStack extends Stack {
 
     // ---- HTTP API
     const apiFn = fn("ApiFn", "api.ts", {});
-    table.grantReadData(apiFn);
     const api = new apigw.HttpApi(this, "Api", {
-      corsPreflight: { allowOrigins: ["*"], allowMethods: [apigw.CorsHttpMethod.GET, apigw.CorsHttpMethod.POST], allowHeaders: ["content-type"] },
+      corsPreflight: { allowOrigins: ["*"], allowMethods: [apigw.CorsHttpMethod.GET, apigw.CorsHttpMethod.POST, apigw.CorsHttpMethod.DELETE], allowHeaders: ["content-type"] },
     });
     api.addRoutes({ path: "/hazards", methods: [apigw.HttpMethod.GET], integration: new HttpLambdaIntegration("HazardsInt", apiFn) });
 
@@ -141,6 +143,68 @@ export class FogMitraStack extends Stack {
 
     const runtimeConfig = { region, identityPoolId: pool.ref, iotEndpoint, apiUrl: api.apiEndpoint, mapKey: mapKeyValue.getResponseField("Key") };
 
+    // ---- Emergency lifecycle: Step Functions escalates through contacts by SNS email.
+    const alertsTopic = new sns.Topic(this, "ContactAlerts", { displayName: "FogMitra" });
+    const notifyFn = fn("NotifyFn", "notify.ts", { TOPIC_ARN: alertsTopic.topicArn, PUBLIC_URL: api.apiEndpoint });
+    table.grantWriteData(notifyFn);
+    alertsTopic.grantPublish(notifyFn);
+    notifyFn.addToRolePolicy(new iam.PolicyStatement({ actions: ["geo-places:ReverseGeocode"], resources: [`arn:aws:geo-places:${region}::provider/default`] }));
+
+    const incidentKey = { pk: tasks.DynamoAttributeValue.fromString(sfn.JsonPath.format("INCIDENT#{}", sfn.JsonPath.stringAt("$.incidentId"))), sk: tasks.DynamoAttributeValue.fromString("META") };
+    const record = new tasks.DynamoPutItem(this, "Record incident", {
+      table, resultPath: sfn.JsonPath.DISCARD,
+      item: {
+        ...incidentKey,
+        status: tasks.DynamoAttributeValue.fromString("ALERTING"),
+        startedAt: tasks.DynamoAttributeValue.fromString(sfn.JsonPath.executionStartTime),
+        simulated: tasks.DynamoAttributeValue.booleanFromJsonPath(sfn.JsonPath.stringAt("$.simulated")),
+      },
+    });
+    const setStatus = (id: string, status: string, extra: Record<string, tasks.DynamoAttributeValue> = {}) => new tasks.DynamoUpdateItem(this, id, {
+      table, key: incidentKey, resultPath: sfn.JsonPath.DISCARD,
+      updateExpression: "SET #s = :s, closedAt = :t" + Object.keys(extra).map((k) => `, ${k} = :${k}`).join(""),
+      expressionAttributeNames: { "#s": "status" },
+      expressionAttributeValues: { ":s": tasks.DynamoAttributeValue.fromString(status), ":t": tasks.DynamoAttributeValue.fromString(sfn.JsonPath.stateEnteredTime), ...Object.fromEntries(Object.entries(extra).map(([k, v]) => [`:${k}`, v])) },
+    });
+    const alertContact = new tasks.LambdaInvoke(this, "Email contact, wait for acknowledgement", {
+      lambdaFunction: notifyFn,
+      integrationPattern: sfn.IntegrationPattern.WAIT_FOR_TASK_TOKEN,
+      payload: sfn.TaskInput.fromObject({ taskToken: sfn.JsonPath.taskToken, input: sfn.JsonPath.entirePayload }),
+      taskTimeout: sfn.Timeout.duration(Duration.seconds(90)),
+      resultPath: "$.ack",
+    });
+    const nextContact = new sfn.Pass(this, "Next contact", {
+      parameters: {
+        "incidentId.$": "$.incidentId", "contacts.$": "$.contacts", "count.$": "$.count",
+        "index.$": "States.MathAdd($.index, 1)",
+        "lat.$": "$.lat", "lon.$": "$.lon", "detectedAt.$": "$.detectedAt", "name.$": "$.name", "simulated.$": "$.simulated",
+      },
+    });
+    const acknowledged = setStatus("Acknowledged", "ACKNOWLEDGED", { ackedBy: tasks.DynamoAttributeValue.fromString(sfn.JsonPath.stringAt("$.ack.ackedBy")) })
+      .next(new sfn.Succeed(this, "Contact is on it"));
+    const nobody = setStatus("Nobody acknowledged", "UNACKNOWLEDGED").next(new sfn.Succeed(this, "All contacts tried"));
+    const more = new sfn.Choice(this, "Contacts left?")
+      .when(sfn.Condition.numberLessThanJsonPath("$.index", "$.count"), alertContact.addCatch(nextContact, { errors: ["States.Timeout"], resultPath: sfn.JsonPath.DISCARD }).next(acknowledged))
+      .otherwise(nobody);
+    nextContact.next(more);
+    const lifecycle = new sfn.StateMachine(this, "EmergencyLifecycle", {
+      stateMachineName: `${this.stackName}-emergency`,
+      definitionBody: sfn.DefinitionBody.fromChainable(record.next(more)),
+      timeout: Duration.minutes(30),
+      tracingEnabled: true,
+      logs: { destination: new logs.LogGroup(this, "LifecycleLogs", { retention: logs.RetentionDays.TWO_WEEKS, removalPolicy: RemovalPolicy.DESTROY }), level: sfn.LogLevel.ERROR },
+    });
+    lifecycle.grantStartExecution(hazardFn);
+    hazardFn.addEnvironment("LIFECYCLE_ARN", lifecycle.stateMachineArn);
+    lifecycle.grantTaskResponse(apiFn);
+    apiFn.addEnvironment("TOPIC_ARN", alertsTopic.topicArn);
+    table.grantReadWriteData(apiFn);
+    apiFn.addToRolePolicy(new iam.PolicyStatement({ actions: ["sns:Subscribe"], resources: [alertsTopic.topicArn] }));
+    apiFn.addToRolePolicy(new iam.PolicyStatement({ actions: ["sns:GetSubscriptionAttributes", "sns:Unsubscribe"], resources: [`${alertsTopic.topicArn}:*`] }));
+    api.addRoutes({ path: "/contacts", methods: [apigw.HttpMethod.POST], integration: new HttpLambdaIntegration("ContactsInt", apiFn) });
+    api.addRoutes({ path: "/contacts/{id}", methods: [apigw.HttpMethod.GET, apigw.HttpMethod.DELETE], integration: new HttpLambdaIntegration("ContactInt", apiFn) });
+    api.addRoutes({ path: "/ack/{code}", methods: [apigw.HttpMethod.GET], integration: new HttpLambdaIntegration("AckInt", apiFn) });
+
     // ---- Web app: private S3 bucket served over the API HTTPS domain by a small Lambda.
     // (CloudFront and Amplify Hosting need account verification on new AWS accounts.)
     const site = new s3.Bucket(this, "Site", {
@@ -164,6 +228,7 @@ export class FogMitraStack extends Stack {
     new CfnOutput(this, "IotEndpoint", { value: iotEndpoint });
     new CfnOutput(this, "ApiUrl", { value: api.apiEndpoint });
     new CfnOutput(this, "TableName", { value: table.tableName });
+    new CfnOutput(this, "LifecycleArn", { value: lifecycle.stateMachineArn });
     new CfnOutput(this, "DlqUrl", { value: dlq.queueUrl });
   }
 }

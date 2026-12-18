@@ -7,6 +7,7 @@ import { preloadClips, speakWarning, unlockAudio, type Lang } from "../voice";
 import { DISTANCE_BUCKETS } from "@fogmitra/geo";
 import type { RuntimeConfig } from "../config";
 import { label, Dot } from "./TryIt";
+import { Contacts, loadContacts, loadName } from "../contacts";
 
 const COUNTDOWN_S = 10;
 
@@ -17,6 +18,7 @@ export function Drive({ cfg, lang }: { cfg: RuntimeConfig; lang: Lang }) {
   const [fix, setFix] = useState<Fix | null>(null);
   const [note, setNote] = useState("");
   const [countdown, setCountdown] = useState<number | null>(null);
+  const crash = useRef<{ at: number; simulated: boolean } | null>(null);
   const langRef = useRef(lang); langRef.current = lang;
   const stopFns = useRef<Array<() => void>>([]);
 
@@ -26,7 +28,15 @@ export function Drive({ cfg, lang }: { cfg: RuntimeConfig; lang: Lang }) {
   // Countdown after a confirmed crash: family is contacted only if not cancelled.
   useEffect(() => {
     if (countdown == null) return;
-    if (countdown <= 0) { setNote("Alerting your emergency contacts…"); setCountdown(null); return; }
+    if (countdown <= 0) {
+      setCountdown(null);
+      const ids = loadContacts().filter((c) => c.confirmed).map((c) => c.id);
+      if (!ids.length) { setNote("No confirmed emergency contacts. Call 112 if you need help."); return; }
+      const c = crash.current;
+      const sent = v.sendEvent("SOS", { contacts: ids, name: loadName(), detectedAt: c?.at, simulated: c?.simulated });
+      setNote(sent ? `Alerting your emergency contacts (${ids.length}), one at a time…` : "Offline: could not alert contacts. Call 112 if you need help.");
+      return;
+    }
     const t = setTimeout(() => setCountdown((c) => (c == null ? null : c - 1)), 1000);
     return () => clearTimeout(t);
   }, [countdown]);
@@ -34,7 +44,7 @@ export function Drive({ cfg, lang }: { cfg: RuntimeConfig; lang: Lang }) {
   function handle(ev: MotionEvent) {
     switch (ev.type) {
       case "CRASH_SUSPECTED": v.sendEvent("CRASH_SUSPECTED", { detectedAt: ev.t }); break;
-      case "CRASH_CONFIRMED": v.sendEvent("CRASH_CONFIRMED"); setCountdown(COUNTDOWN_S); break;
+      case "CRASH_CONFIRMED": v.sendEvent("CRASH_CONFIRMED"); crash.current = { at: ev.spikeAt, simulated: false }; setCountdown(COUNTDOWN_S); break;
       case "CRASH_REJECTED": if (ev.reason === "kept_moving") v.sendEvent("CANCELLED"); break;
       case "HARD_BRAKE": v.sendEvent("HARD_BRAKE", { detectedAt: ev.t }); break;
       case "STOPPED": v.sendEvent("STOPPED"); break;
@@ -59,7 +69,9 @@ export function Drive({ cfg, lang }: { cfg: RuntimeConfig; lang: Lang }) {
   }
 
   function simulateCrash() {
-    v.sendEvent("CRASH_SUSPECTED", { simulated: true });
+    const at = Date.now();
+    crash.current = { at, simulated: true };
+    v.sendEvent("CRASH_SUSPECTED", { simulated: true, detectedAt: at });
     setTimeout(() => { v.sendEvent("CRASH_CONFIRMED", { simulated: true }); setCountdown(COUNTDOWN_S); }, 1500);
   }
 
@@ -71,6 +83,7 @@ export function Drive({ cfg, lang }: { cfg: RuntimeConfig; lang: Lang }) {
         <p className="small">It uses your location and motion sensors. Positions are kept for 60 seconds, under an anonymous ID that changes every session.</p>
         <button className="big" onClick={start}>Start driving</button>
         <p className="small">FogMitra is an extra warning, not a safety system. Drive to the conditions.</p>
+        <Contacts cfg={cfg} />
       </section>
     );
   }

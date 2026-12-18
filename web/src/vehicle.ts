@@ -19,7 +19,7 @@ export interface VehicleState {
   silenced: Record<string, string>; // hazardId -> why it was not relevant (for the demo panel)
 }
 
-type PhoneEventType = "CRASH_SUSPECTED" | "CRASH_CONFIRMED" | "CANCELLED" | "HARD_BRAKE" | "STOPPED" | "MOVING";
+type PhoneEventType = "CRASH_SUSPECTED" | "CRASH_CONFIRMED" | "CANCELLED" | "HARD_BRAKE" | "STOPPED" | "MOVING" | "SOS";
 
 export class Vehicle {
   readonly link: IotLink;
@@ -57,12 +57,13 @@ export class Vehicle {
     this.evaluate();
   }
 
-  sendEvent(type: PhoneEventType, extra: { simulated?: boolean; detectedAt?: number } = {}) {
+  sendEvent(type: PhoneEventType, extra: { simulated?: boolean; detectedAt?: number; contacts?: string[]; name?: string } = {}) {
     const me = this.state.me;
     if (!me) return false;
     return this.link.publish("event", {
       type, lat: me.lat, lon: me.lon, heading: me.heading, speedKmh: me.speedKmh,
       detectedAt: extra.detectedAt ?? Date.now(), simulated: !!extra.simulated,
+      ...(extra.contacts ? { contacts: extra.contacts, name: extra.name ?? "" } : {}),
     });
   }
 
