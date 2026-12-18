@@ -301,3 +301,67 @@ The hackathon app wraps the web code with Capacitor so it can ship by Sunday. Th
 - **Hardware-backed security**: keys in Android Keystore/StrongBox with key attestation.
 Further along: an iPhone app, Android Auto, fleet dashboards for truck and bus operators, and integration with highway authorities' helplines and road signs.
 The README, the last 15 seconds of the video, and the pitch show this roadmap clearly.
+
+## 15. Phase B: the Android app (approved Dec 19, early morning)
+
+These override section 12 where they conflict.
+
+### 15.1 Timeline (IST)
+- Dec 19, daytime: B1, then B2. Dec 19, night: B3, then B4.
+- Dec 20 morning: buffer, writeup, final deploy. **Code freeze Sunday Dec 20 at 11 AM.**
+- Video recorded by **6 PM**, submission by **9 PM** (portal closes at midnight).
+- Each stage: build → the user tests on the phone → commit message approved → push.
+
+### 15.2 B1: Android app and download page (about 3 h)
+- Capacitor wraps the existing web build. The web files are bundled in the app, so it opens with no signal; it talks to AWS directly. The runtime config (`config.json`) is fetched from the live site and cached for offline use.
+- The app opens straight into Drive and Contacts (the landing page and Try it stay on the website). Motion sensors work inside the app without Chrome's site setting.
+- App id `com.fogmitra.app`, name FogMitra, icon from the round blue logo.
+- Release APK signed with a keystore kept in `.private/` (gitignored, never committed).
+- **Download page** on the website (`#/download`): QR code, install steps, SHA-256 checksum. The APK is served from the existing site bucket.
+- The user installs from the download page (they chose this over USB debugging).
+- Done when the app is on the phone and a demo crash in the app warns a second device through AWS.
+
+### 15.3 B2: crash handling like a real product (about 3 h)
+1. **Warn only on a confirmed crash** (section 12.2). Today an impact alone (`CRASH_SUSPECTED`) already reaches the cars behind as "Sudden stop"; after B2 a bare spike stays on the phone and the cars behind hear one "Crash ahead".
+2. **SMS from the driver's own SIM**: when the 10 s countdown ends, the phone texts **all contacts at once** (name, time, map link), sent silently by a small native add-on. Contacts get an optional phone number, stored only on the phone. **Simplification of 12.3**: the one-at-a-time escalation stays email-only via Step Functions, as the backup.
+3. **112 button** opens the dialer with 112 filled in; the user presses call. FogMitra never calls or texts 112 by itself, and never in testing.
+4. One permissions checklist: location, sound, SMS, Bluetooth.
+- **Stretch, first to cut**: detection with the screen **locked** (needs a native background service). Drive mode keeps the screen on.
+
+### 15.4 B3: offline Bluetooth relay (about 4 h, hard stop) — the hero shot of the video
+- Phone A crashes in airplane mode with Bluetooth on; phone B, also offline, says "Crash ahead" within about a second.
+- A small native add-on broadcasts and scans Bluetooth LE (no ready-made plugin can broadcast). Payload about 20 bytes: hazard type, position, heading, age, hop count, id.
+- Receivers run the same "is it behind me?" check as the AWS path and speak the warning, marked "via a nearby phone".
+- Relay up to 3 hops, duplicates dropped by id.
+- Optional: the first phone with signal uploads the hazard to AWS (first to cut).
+- Demo mode for filming indoors: simulated positions on the Yamuna Expressway (labelled as simulated); the radio is real.
+- Needs two Android phones. **Open question: their models and Android versions.**
+- If it doesn't work by the cutoff, film what works; the relay heads the roadmap.
+
+### 15.5 B4: signed warnings on the AWS path (about 2.5 h)
+- Each phone and each browser makes its own signing key (WebCrypto ECDSA P-256, non-extractable). AWS KMS (11th service) signs a 24 h certificate for it; every event to AWS is signed; the Lambda rejects forged or replayed events. Try it keeps working (browsers use the same scheme).
+- Cost: one KMS key, about $1 a month prorated; deleted in the post-hackathon cleanup.
+- The Bluetooth path stays unsigned (a broadcast holds about 31 bytes); radio-heard warnings are labelled as such.
+
+### 15.6 Sunday morning, before the freeze
+Buffer; acknowledge-page restyle (45 min, only if it appears in the video); README and writeup (problem, build, where AWS fits, AI tools); lock the map key to the website's address (15 min); final deploy; then video script, recording, submission.
+
+### 15.7 Cut order
+1. Uploading Bluetooth-heard warnings to AWS → 2. screen-locked detection → 3. B4 signing → 4. relaying beyond 1 hop.
+Never cut: the app, the confirmed-crash rule, SMS, the direct Bluetooth warning, the video. (B4 moved below "never cut" deliberately: the Bluetooth demo is worth more on camera.)
+
+### 15.8 AWS changes
+Only inside the FogMitra stack: the APK in the existing site bucket; one KMS key and one API route (B4). The EC2 instance, the Amplify app and anything else outside the stack are never touched.
+
+## 16. Current state and handoff (Dec 19, early morning)
+
+- **Web app: done and live.** Landing page (3D hero), Try it, Drive, contacts, full Hindi. Last web commit `4528a2b`. The live URL is the stack output `FogMitra.Url`.
+- **Deploy**: `npm run build` in `web/`, then in `infra/`: `AWS_PROFILE=fogmitra AWS_REGION=ap-south-1 npx cdk deploy FogMitra`. Credentials are short-lived: the user runs `aws login --profile fogmitra` when they expire; Claude never handles keys. Run `cdk diff` first and confirm only expected resources change.
+- **PC tooling for B1**: Java 21 (`JAVA_HOME` set); Android SDK at `%LOCALAPPDATA%\Android\Sdk` with platforms 34 and 36, build-tools 34–36, adb (not on PATH; `ANDROID_HOME` not set). About 160 GB free on D:.
+- **Next: B1** (section 15.2).
+- **Remaining B0 items** (most deferred, see 15.6): acknowledge page and alert email restyle (English only, plain today), download page (now part of B1), gzip/brotli in the web Lambda, service worker (after the hackathon), map key referrer lock, Lighthouse.
+- **Reminders**:
+  - The roadmap says "Android app: Built"; that is true only once B1 ships.
+  - Paste the YouTube link into `web/src/site.ts` (`VIDEO_URL`) when the video is up; `REPO_URL` is already set.
+  - Commit messages carry no Claude co-author line (the README credits Claude Code).
+  - Check every UI change with screenshots at 1920×910 (the user's laptop), 1280×800 and a phone width before reporting it done.
