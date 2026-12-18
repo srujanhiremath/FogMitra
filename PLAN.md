@@ -9,7 +9,7 @@
 
 **Builder.** Solo student + Claude Code. AWS account is about two months old (one EC2 instance running, not needed by this project). The user handles GitHub pushes themselves; Claude does not touch GitHub.
 
-**Working directory.** `D:\Users\Srujan N Hiremath\Desktop\Projects Pt. 2\winterHackAmazon` (empty, not yet a git repo).
+**Working directory.** the repo root (started empty on Dec 18).
 
 **Rules that shape the build**
 - New work only. Repo history must fall inside Dec 17–20. Commit locally often; the user pushes.
@@ -182,7 +182,7 @@ Screen and phone recordings of the working product carry the video; stock footag
 2. **Demo trigger.** A clearly labelled "Simulate crash" button drives the two-phone demo. A real drop test shows the classifier rejecting a drop.
 3. **Hands-free framing.** The Drive screen needs no touch while moving: voice only, big status, wake lock. README calls FogMitra an extra warning, not a safety system.
 4. **AWS access.** User signs the CLI in with `aws login --profile fogmitra` (short-lived credentials from the browser session). Claude uses `AWS_PROFILE=fogmitra` and never sees keys.
-5. **Hands off existing infra.** Only resources inside the FogMitra CDK stack are created, changed or deleted. The user's running EC2 instance and other existing resources (e.g. the Amplify app `OPED`) are never touched.
+5. **Hands off existing infra.** Only resources inside the FogMitra CDK stack are created, changed or deleted. The user's running EC2 instance and other existing resources are never touched.
 6. **Hosting.** CloudFront and Amplify Hosting are blocked on this account until AWS verifies it, so the web app is served from a private S3 bucket through API Gateway + Lambda over HTTPS.
 7. **Account plan (Dec 18).** The account stays on the AWS Free plan (user decision: no upgrade). SMS and Transcribe are unavailable on it, so contacts are alerted by **SNS email**; SMS is out of scope. A support case is filed for CloudFront verification, the Amplify app limit and Bedrock ("Operation not allowed"). Until it is resolved: API Gateway + S3 hosting, and a template incident summary (no Bedrock). Swap in CloudFront/Bedrock only if the case is approved in time.
 8. **Emergency flow design.** Contacts register their email once (SNS subscription with a per-contact filter policy, confirmed by the contact). After the 10 s countdown the phone sends an `SOS` event over MQTT; the hazard Lambda starts a Step Functions execution named after the incident (one crash = one incident). Each contact is emailed in turn with a short acknowledge link (task token stored in DynamoDB); no acknowledgement in 90 s moves to the next contact. Place name from Amazon Location reverse geocoding.
