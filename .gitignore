@@ -4,5 +4,5 @@ cdk.out/
 .env
 .env.*
 *.log
-web/src/config.json
+web/public/config.json
 cdk-outputs.json

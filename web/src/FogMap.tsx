@@ -52,9 +52,10 @@ export function FogMap({ cfg, center, zoom = 13, markers, line }: { cfg: Runtime
         mk.current.set(p.id, marker);
       }
       const node = marker.getElement();
-      node.className = `mk${p.pulse ? " pulse" : ""}`;
+      node.classList.add("mk");
+      node.classList.toggle("pulse", !!p.pulse);
       node.style.setProperty("--c", p.color);
-      node.innerHTML = `<span class="arrow" style="transform:rotate(${p.heading ?? 0}deg);opacity:${p.heading == null ? 0 : 1}">▲</span><span class="lbl">${p.label}</span>`;
+      node.innerHTML = `<span class="arrow" style="transform:rotate(${p.heading ?? 0}deg) translateY(-21px);opacity:${p.heading == null ? 0 : 1}">▲</span><span class="lbl">${p.label}</span>`;
       marker.setLngLat([p.lon, p.lat]);
     }
     for (const [id, marker] of mk.current) if (!seen.has(id)) { marker.remove(); mk.current.delete(id); }

@@ -2,16 +2,17 @@
 // connection to AWS IoT Core. Press "crash" on A; B (behind) is warned, C
 // (opposite carriageway) stays silent. Positions are SIMULATED.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { destination, type Me } from "@fogmitra/geo";
+import { YAMUNA, type Me } from "@fogmitra/geo";
 import { Vehicle, type VehicleState } from "../vehicle";
 import { preloadClips, speakWarning, unlockAudio, type Lang } from "../voice";
 import { DISTANCE_BUCKETS } from "@fogmitra/geo";
 import type { RuntimeConfig } from "../config";
 import { FogMap, type MapMarker } from "../FogMap";
 
-// A straight stretch of the Yamuna Expressway (illustrative), travelling south-east.
-const CRASH = { lat: 28.0905, lon: 77.6687 };
-const ROAD = 148;
+// Real geometry of the Yamuna Expressway (southbound), from Amazon Location Service.
+const ROAD = YAMUNA.route;
+const CRASH_S = 9000; // metres along the stretch
+const CRASH = ROAD.at(CRASH_S);
 
 function useVehicle(cfg: RuntimeConfig) {
   const v = useMemo(() => new Vehicle(cfg), [cfg]);
@@ -31,9 +32,9 @@ export function TryIt({ cfg, lang }: { cfg: RuntimeConfig; lang: Lang }) {
   const langRef = useRef(lang); langRef.current = lang;
   const addLog = (s: string) => setLog((l) => [`${new Date().toLocaleTimeString()}  ${s}`, ...l].slice(0, 8));
 
-  const posA: Me = { ...CRASH, heading: ROAD, speedKmh: 70 };
-  const posB: Me = { ...destination(CRASH, ROAD + 180, gapM), heading: ROAD, speedKmh: driving ? 60 : 80 };
-  const posC: Me = { ...destination(CRASH, ROAD, 900), heading: (ROAD + 180) % 360, speedKmh: 80 };
+  const posA: Me = { ...CRASH, speedKmh: 70 };
+  const posB: Me = { ...ROAD.at(CRASH_S - gapM), speedKmh: driving ? 60 : 80 };
+  const posC: Me = { ...ROAD.oppositeAt(CRASH_S + 900), speedKmh: 80 };
 
   useEffect(() => { if (started) a.setPosition(posA); }, [started]);
   useEffect(() => { if (started) b.setPosition(posB); }, [started, gapM, driving]);
@@ -75,10 +76,7 @@ export function TryIt({ cfg, lang }: { cfg: RuntimeConfig; lang: Lang }) {
     { id: "b", ...posB, label: "B", color: sb.active ? "#ffb020" : "#33c07a" },
     { id: "c", ...posC, label: "C", color: "#8a99ab" },
   ] : [];
-  const line: Array<[number, number]> = useMemo(() => {
-    const s = destination(CRASH, ROAD + 180, 2600), e = destination(CRASH, ROAD, 1500);
-    return [[s.lat, s.lon], [e.lat, e.lon]];
-  }, []);
+  const line: Array<[number, number]> = useMemo(() => ROAD.slice(CRASH_S - 2600, CRASH_S + 1500, 50).map((p) => [p.lat, p.lon]), []);
 
   if (!started) {
     return (
@@ -97,8 +95,8 @@ export function TryIt({ cfg, lang }: { cfg: RuntimeConfig; lang: Lang }) {
 
   return (
     <section className="try">
-      <div className="simtag">SIMULATED POSITIONS · real AWS messages</div>
-      <FogMap cfg={cfg} center={[CRASH.lon, CRASH.lat]} zoom={13} markers={markers} line={line} />
+      <div className="simtag">SIMULATED POSITIONS on the real Yamuna Expressway · real AWS messages</div>
+      <FogMap cfg={cfg} center={[ROAD.at(CRASH_S - 150).lon, ROAD.at(CRASH_S - 150).lat]} zoom={12.9} markers={markers} line={line} />
       <div className="cars">
         <div className="car a">
           <h3>A · crashing car <Dot s={sa.status} /></h3>
