@@ -96,7 +96,7 @@ export const en = {
 
   "arch.kicker": "Architecture",
   "arch.title": "Serverless on AWS, end to end.",
-  "arch.body": "No servers to run. Costs almost nothing when nobody is driving; scales on foggy mornings.",
+  "arch.body": "No servers to run. Costs almost nothing when nobody is driving; scales on foggy mornings. Every warning is signed on the phone and checked in AWS before it reaches anyone.",
   "arch.row1": "Warning path · under a second",
   "arch.row2": "Emergency path · minutes",
   "arch.row3": "Supporting services",
@@ -114,6 +114,7 @@ export const en = {
   "arch.polly.j": "Hindi + English voice",
   "arch.loc.j": "Maps and real roads",
   "arch.s3.j": "Hosts the app",
+  "arch.kms.j": "Signs every warning",
 
   "rm.kicker": "Roadmap",
   "rm.title": "What's *built*, and what's next.",
@@ -133,7 +134,7 @@ export const en = {
   "faq.q2": "What if I drop my phone or hit a pothole?",
   "faq.a2": "Nothing is sent. A crash needs an impact, a speed above 25 km/h before it and a stop within 6 seconds, all together.",
   "faq.q3": "Can someone send fake warnings?",
-  "faq.a3": "Each phone can post only as itself, which AWS IoT policies enforce. Signed warnings with hardware-backed device keys are in development for the Android app.",
+  "faq.a3": "Each phone can post only as itself, which AWS IoT policies enforce. On top of that, every warning is signed on the phone with a key made for that drive and certified by AWS KMS; AWS checks the signature before the warning reaches anyone, and refuses copies.",
   "faq.q4": "Does it work without mobile data?",
   "faq.a4": "Today it needs data. The Android app adds Bluetooth and Wi-Fi relay between nearby phones, so warnings travel even without signal.",
   "faq.q5": "Does FogMitra call 112?",
@@ -152,7 +153,7 @@ export const en = {
   "foot.disclaimer": "FogMitra is an extra warning, not a safety system. Always drive to the conditions.",
   "foot.credits": "Fonts: Instrument Serif, Inter, Noto Sans Devanagari (SIL OFL). Icons: Lucide. Map data © AWS, HERE.",
 
-  "aws.title": "10 AWS services",
+  "aws.title": "11 AWS services",
   "aws.sub": "One warning, under a second",
   "prob.punch": "At 80 km/h in 30 m of fog, you reach the wreck before your foot reaches the brake.",
   "stats.chartTitle": "Crash to warning, end to end",
@@ -363,6 +364,7 @@ export const en = {
   "try.logConfirmed": "A: came to a stop → confirmed crash",
   "try.logBrake": "A: hard brake",
   "try.logClear": "A: moving again → hazard cleared",
+  "try.logSigned": "A: event signed on the phone; AWS checks it against its KMS certificate",
 
   "reason.self": "own hazard",
   "reason.expired": "expired",

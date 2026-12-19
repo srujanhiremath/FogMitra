@@ -2,6 +2,7 @@
 import mqtt, { type MqttClient } from "mqtt";
 import { getAnonymousCreds, type Creds } from "./cognito";
 import { presignIotUrl } from "./sigv4";
+import { EventSigner } from "./signer";
 import type { RuntimeConfig } from "../config";
 
 export type LinkStatus = "connecting" | "online" | "offline";
@@ -20,12 +21,17 @@ export class IotLink {
   private attempt = 0;
   private connecting = false;
   private stopped = true;
-  private queue: { body: string; at: number }[] = [];
+  /** Events not yet sent (offline, or waiting for the certificate), oldest first. */
+  private queue: { body: Record<string, unknown>; at: number }[] = [];
+  private sending = false;
+  private signer: EventSigner;
   status: LinkStatus = "offline";
+  /** An event left signed, for the event log. */
+  onSigned: (type: string) => void = () => {};
   onStatus: (s: LinkStatus) => void = () => {};
   onMessage: (topic: string, body: unknown) => void = () => {};
 
-  constructor(private cfg: RuntimeConfig) {}
+  constructor(private cfg: RuntimeConfig) { this.signer = new EventSigner(cfg); }
 
   get deviceId() { return this.creds?.identityId ?? ""; }
 
@@ -71,7 +77,8 @@ export class IotLink {
       if (this.subs.size) this.subscribeChunked(c, [...this.subs]);
       this.attempt = 0;
       this.setStatus("online");
-      this.flush(c);
+      this.signer.prepare(this.creds);
+      void this.drain();
       // Credentials last an hour; reconnect with fresh ones a few minutes early.
       clearTimeout(this.refreshTimer);
       const ms = Math.max(60_000, this.creds.expiration - Date.now() - 5 * 60_000);
@@ -116,27 +123,43 @@ export class IotLink {
 
   /**
    * Telemetry is dropped while offline (a newer position follows within seconds).
-   * Events are queued for up to two minutes and sent in order once the link is back.
-   * Returns true when sent now.
+   * Events are signed and sent in order; while offline they wait up to two minutes.
+   * Returns true when the link is up (the event leaves right away, once signed).
    */
-  publish(kind: "event" | "telemetry", body: unknown, qos: 0 | 1 = 1) {
-    const text = JSON.stringify(body);
-    if (!this.client?.connected || !this.creds) {
-      if (kind === "event" && !this.stopped) {
-        this.queue.push({ body: text, at: Date.now() });
-        if (this.queue.length > QUEUE_MAX) this.queue.shift();
-      }
-      return false;
+  publish(kind: "event" | "telemetry", body: Record<string, unknown>, qos: 0 | 1 = 1) {
+    const up = !!this.client?.connected && !!this.creds;
+    if (kind === "telemetry") {
+      if (up) this.client!.publish(`fogmitra/telemetry/${this.creds!.identityId}`, JSON.stringify(body), { qos });
+      return up;
     }
-    this.client.publish(`fogmitra/${kind}/${this.creds.identityId}`, text, { qos });
-    return true;
+    if (this.stopped) return false;
+    this.queue.push({ body, at: Date.now() });
+    if (this.queue.length > QUEUE_MAX) this.queue.shift();
+    void this.drain();
+    return up;
   }
 
-  private flush(c: MqttClient) {
-    const now = Date.now();
-    const due = this.queue.filter((q) => now - q.at <= QUEUE_MAX_AGE_MS);
-    this.queue = [];
-    for (const q of due) c.publish(`fogmitra/event/${this.creds!.identityId}`, q.body, { qos: 1 });
+  /** Sign and send queued events, oldest first. Stops (keeping the rest) if the link or the certificate is not ready. */
+  private async drain() {
+    if (this.sending) return;
+    this.sending = true;
+    try {
+      while (this.queue.length) {
+        const q = this.queue[0]!;
+        if (Date.now() - q.at > QUEUE_MAX_AGE_MS) { this.queue.shift(); continue; }
+        const c = this.client, creds = this.creds;
+        if (!c?.connected || !creds) return;
+        let text: string;
+        try { text = await this.signer.envelope(q.body, creds); }
+        catch { setTimeout(() => void this.drain(), 3000); return; } // certificate not reachable yet: try again shortly
+        if (this.client !== c || !c.connected) return; // dropped while signing: sent after reconnect
+        c.publish(`fogmitra/event/${creds.identityId}`, text, { qos: 1 });
+        this.queue.shift();
+        this.onSigned(String(q.body.type));
+      }
+    } finally {
+      this.sending = false;
+    }
   }
 
   close() {

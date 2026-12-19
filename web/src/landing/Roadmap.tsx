@@ -79,7 +79,7 @@ export function Roadmap() {
                 })}
               </div>
               <ul className="rm-stats">
-                <li><b className="num">10</b><span>{t("rm.stat.aws")}</span></li>
+                <li><b className="num">11</b><span>{t("rm.stat.aws")}</span></li>
                 <li><b className="num">2</b><span>{t("rm.stat.lang")}</span></li>
                 <li><b className="num">&lt; 1 s</b><span>{t("rm.stat.fast")}</span></li>
                 <li><b className="num">0</b><span>{t("rm.stat.acct")}</span></li>

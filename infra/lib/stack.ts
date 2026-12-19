@@ -15,6 +15,8 @@ import * as s3 from "aws-cdk-lib/aws-s3";
 import * as s3deploy from "aws-cdk-lib/aws-s3-deployment";
 import * as apigw from "aws-cdk-lib/aws-apigatewayv2";
 import { HttpLambdaIntegration } from "aws-cdk-lib/aws-apigatewayv2-integrations";
+import { HttpIamAuthorizer } from "aws-cdk-lib/aws-apigatewayv2-authorizers";
+import * as kms from "aws-cdk-lib/aws-kms";
 import * as cr from "aws-cdk-lib/custom-resources";
 import * as location from "aws-cdk-lib/aws-location";
 import * as sns from "aws-cdk-lib/aws-sns";
@@ -68,7 +70,17 @@ export class FogMitraStack extends Stack {
         logGroup: new logs.LogGroup(this, `${name}Logs`, { retention: logs.RetentionDays.TWO_WEEKS, removalPolicy: RemovalPolicy.DESTROY }),
       });
 
-    const hazardFn = fn("HazardFn", "hazard.ts", { IOT_ENDPOINT: iotEndpoint });
+    // ---- AWS KMS: signs each phone's 24 h certificate; the hazard Lambda checks every event against it.
+    const signingKey = new kms.Key(this, "EventSigningKey", {
+      keySpec: kms.KeySpec.ECC_NIST_P256,
+      keyUsage: kms.KeyUsage.SIGN_VERIFY,
+      description: "FogMitra: signs phone certificates so every warning event can be checked",
+      removalPolicy: RemovalPolicy.DESTROY,
+      pendingWindow: Duration.days(7),
+    });
+
+    const hazardFn = fn("HazardFn", "hazard.ts", { IOT_ENDPOINT: iotEndpoint, KMS_KEY_ID: signingKey.keyId });
+    signingKey.grant(hazardFn, "kms:GetPublicKey");
     table.grantReadWriteData(hazardFn);
     hazardFn.addToRolePolicy(new iam.PolicyStatement({
       actions: ["iot:Publish"],
@@ -116,9 +128,18 @@ export class FogMitraStack extends Stack {
     // ---- HTTP API
     const apiFn = fn("ApiFn", "api.ts", {});
     const api = new apigw.HttpApi(this, "Api", {
-      corsPreflight: { allowOrigins: ["*"], allowMethods: [apigw.CorsHttpMethod.GET, apigw.CorsHttpMethod.POST, apigw.CorsHttpMethod.DELETE], allowHeaders: ["content-type"] },
+      corsPreflight: { allowOrigins: ["*"], allowMethods: [apigw.CorsHttpMethod.GET, apigw.CorsHttpMethod.POST, apigw.CorsHttpMethod.DELETE], allowHeaders: ["content-type", "authorization", "x-amz-date", "x-amz-security-token"] },
     });
     api.addRoutes({ path: "/hazards", methods: [apigw.HttpMethod.GET], integration: new HttpLambdaIntegration("HazardsInt", apiFn) });
+
+    // POST /cert: SigV4-signed by the phone's own anonymous identity, so a certificate always names its caller.
+    const certFn = fn("CertFn", "cert.ts", { KMS_KEY_ID: signingKey.keyId, POOL_ID: pool.ref });
+    signingKey.grant(certFn, "kms:Sign");
+    api.addRoutes({ path: "/cert", methods: [apigw.HttpMethod.POST], integration: new HttpLambdaIntegration("CertInt", certFn), authorizer: new HttpIamAuthorizer() });
+    unauthRole.addToPolicy(new iam.PolicyStatement({
+      actions: ["execute-api:Invoke"],
+      resources: [`arn:aws:execute-api:${region}:${account}:${api.apiId}/*/POST/cert`],
+    }));
 
     // ---- Amazon Location Service: map tiles for the web app (browser API key, maps only).
     const mapKey = new location.CfnAPIKey(this, "MapKey", {

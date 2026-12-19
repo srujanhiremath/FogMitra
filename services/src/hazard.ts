@@ -1,8 +1,11 @@
-// Lambda: IoT rule on fogmitra/event/+ -> decide -> store -> fan out to the map cell.
+// Lambda: IoT rule on fogmitra/event/+ -> check signature -> decide -> store -> fan out to the map cell.
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { DynamoDBDocumentClient, PutCommand, DeleteCommand, GetCommand } from "@aws-sdk/lib-dynamodb";
 import { IoTDataPlaneClient, PublishCommand } from "@aws-sdk/client-iot-data-plane";
 import { SFNClient, StartExecutionCommand, ExecutionAlreadyExists } from "@aws-sdk/client-sfn";
+import { KMSClient, GetPublicKeyCommand } from "@aws-sdk/client-kms";
+import { ConditionalCheckFailedException } from "@aws-sdk/client-dynamodb";
+import { checkSigned, issuerKey, REPLAY_WINDOW_MS, type RejectReason } from "./signing.js";
 import { decide } from "./decide.js";
 import { parsePhoneEvent } from "./events.js";
 
@@ -10,9 +13,33 @@ const TABLE = process.env.TABLE_NAME!;
 const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({}));
 const sfn = new SFNClient({});
 const iot = new IoTDataPlaneClient({ endpoint: `https://${process.env.IOT_ENDPOINT}` });
+const kms = new KMSClient({});
+// KMS's public key, fetched once per container (started at cold start, before the first event needs it).
+let issuer = loadIssuer();
+function loadIssuer() {
+  const p = kms.send(new GetPublicKeyCommand({ KeyId: process.env.KMS_KEY_ID })).then((r) => issuerKey(r.PublicKey!));
+  p.catch(() => { issuer = loadIssuer(); });
+  return p;
+}
 
 export async function handler(raw: unknown): Promise<void> {
-  const e = parsePhoneEvent(raw);
+  const env = (raw ?? {}) as { deviceId?: unknown; receivedAt?: unknown };
+  const deviceId = typeof env.deviceId === "string" ? env.deviceId : "";
+  const now = Date.now();
+  const v = checkSigned(raw, deviceId, await issuer, now);
+  if (!v.ok) return reject(v.reason);
+  // A signed event is accepted once: a copy sent again is refused.
+  try {
+    await ddb.send(new PutCommand({
+      TableName: TABLE,
+      Item: { pk: `SIG#${v.replayKey}`, sk: "SIG", ttl: Math.ceil((now + REPLAY_WINDOW_MS) / 1000) },
+      ConditionExpression: "attribute_not_exists(pk)",
+    }));
+  } catch (err) {
+    if (err instanceof ConditionalCheckFailedException || (err as { name?: string }).name === "ConditionalCheckFailedException") return reject("replay");
+    throw err;
+  }
+  const e = parsePhoneEvent({ ...v.event, deviceId, receivedAt: env.receivedAt });
   if (!e) { console.warn(JSON.stringify({ msg: "bad event", raw })); return; }
   const d = decide(e);
   if (d.kind === "ignore") return;
@@ -67,4 +94,12 @@ async function publish(cell: string, body: unknown) {
 
 function log(action: string, e: { type: string; deviceId: string; simulated?: boolean }, id: string, phoneToPublishMs?: number) {
   console.log(JSON.stringify({ msg: "hazard", action, type: e.type, id, simulated: !!e.simulated, phoneToPublishMs }));
+}
+
+/** Refused events are logged with the reason, and counted as a CloudWatch metric (embedded metric format). */
+function reject(reason: RejectReason) {
+  console.log(JSON.stringify({
+    _aws: { Timestamp: Date.now(), CloudWatchMetrics: [{ Namespace: "FogMitra", Dimensions: [["Reason"]], Metrics: [{ Name: "RejectedEvents", Unit: "Count" }] }] },
+    msg: "rejected", Reason: reason, RejectedEvents: 1,
+  }));
 }

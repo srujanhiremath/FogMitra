@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import { ArrowRight, ArrowUp, Code, Plus, Play, Smartphone, Radio, Cpu, Database, Workflow, Mail, Link2, AudioLines, Map, HardDrive, KeyRound, Car } from "lucide-react";
+import { ArrowRight, ArrowUp, Code, Plus, Play, Smartphone, Radio, Cpu, Database, Workflow, Mail, Link2, AudioLines, Map, HardDrive, KeyRound, Car, ShieldCheck } from "lucide-react";
 import { Hero } from "../hero/Hero";
 import { useLang, type Key } from "../i18n";
 import { Mark, Wordmark } from "../ui/Logo";
@@ -128,6 +128,7 @@ export function Landing() {
             [AudioLines, "Polly", "arch.polly.j"],
             [Map, "Amazon Location", "arch.loc.j"],
             [HardDrive, "S3", "arch.s3.j"],
+            [ShieldCheck, "KMS", "arch.kms.j"],
           ]} />
         </div>
       </section>

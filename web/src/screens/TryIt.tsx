@@ -29,7 +29,7 @@ interface LogLine { at: number; key: Key; vars?: Record<string, string | number>
 /** Colour of each event-log line. */
 const LOG_KIND: Partial<Record<string, "crash" | "warn" | "ok" | "brake">> = {
   "try.logImpact": "crash", "try.logConfirmed": "crash", "try.logBWarned": "warn", "try.logBWarnedNoMs": "warn", "try.logCWarned": "crash",
-  "try.logOnline": "ok", "try.logClear": "ok", "try.logBrake": "brake",
+  "try.logOnline": "ok", "try.logClear": "ok", "try.logBrake": "brake", "try.logSigned": "ok",
 };
 
 export function TryIt({ cfg }: { cfg: RuntimeConfig }) {
@@ -73,7 +73,8 @@ export function TryIt({ cfg }: { cfg: RuntimeConfig }) {
       else if (fresh) addLog("try.logBWarnedNoMs", { typeKey: hazardKey(w.hazard.type), d: w.bucket });
     };
     c.onWarn = (w) => addLog("try.logCWarned", { typeKey: hazardKey(w.hazard.type) });
-  }, [b, c]);
+    a.link.onSigned = () => addLog("try.logSigned");
+  }, [a, b, c]);
 
   async function start() {
     unlockAudio();

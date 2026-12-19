@@ -1,14 +1,14 @@
-// "Runs on AWS": ten services orbit the FogMitra mark on a tilted ring.
+// "Runs on AWS": eleven services orbit the FogMitra mark on a tilted ring.
 // Items in front are larger and sharper; items behind fade back. Pauses off screen
 // and on hover; static for "reduced motion".
 import { useEffect, useRef } from "react";
-import { Radio, Cpu, Database, Workflow, AudioLines, Map, KeyRound, Mail, Link2, HardDrive } from "lucide-react";
+import { Radio, Cpu, Database, Workflow, AudioLines, Map, KeyRound, Mail, Link2, HardDrive, ShieldCheck } from "lucide-react";
 import { Mark } from "../ui/Logo";
 import { useLang } from "../i18n";
 
 const SERVICES = [
   [Radio, "AWS IoT Core"], [Cpu, "AWS Lambda"], [Database, "Amazon DynamoDB"], [Workflow, "AWS Step Functions"], [AudioLines, "Amazon Polly"],
-  [Map, "Amazon Location"], [KeyRound, "Amazon Cognito"], [Mail, "Amazon SNS"], [Link2, "API Gateway"], [HardDrive, "Amazon S3"],
+  [Map, "Amazon Location"], [KeyRound, "Amazon Cognito"], [Mail, "Amazon SNS"], [Link2, "API Gateway"], [HardDrive, "Amazon S3"], [ShieldCheck, "AWS KMS"],
 ] as const;
 
 export function Orbit() {
