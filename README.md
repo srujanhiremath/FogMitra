@@ -149,9 +149,7 @@ scripts/        Polly clip generation, APK build and publish
 
 ## AI tools used
 
-This project was built by one student working with **Claude Code** (Anthropic's AI coding assistant), used throughout: planning, writing the code and tests, the CDK stack, debugging on real phones, and drafting this README and the writeup. Every design decision, phone test and deploy was reviewed by the author.
-
-FogMitra itself uses no generative AI at runtime: the crash detector, the "is it behind me?" check and the escalation are plain, tested code. The only machine-generated output a user hears is Amazon Polly text-to-speech of fixed sentences.
+Developed with Claude Code as a programming partner.
 
 ## Credits and licences
 
