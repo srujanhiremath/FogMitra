@@ -1,6 +1,6 @@
 // The Android app (Capacitor) runs this same web code. Everything native-only lives here,
 // and every native import is lazy, so the website never loads it.
-import { Capacitor } from "@capacitor/core";
+import { Capacitor, registerPlugin } from "@capacitor/core";
 import { SITE_URL } from "./site";
 
 /** True inside the Android app, false on the website. */
@@ -50,4 +50,36 @@ export function resetZoom(): void {
   if (!m) return;
   m.content = FIXED_VIEWPORT.replace("initial-scale=1", "initial-scale=1.0");
   requestAnimationFrame(() => { m.content = FIXED_VIEWPORT; });
+}
+
+// ---- Crash SMS from the driver's own SIM (native add-on: android/.../SmsPlugin.java) ----
+export type SmsPerm = "granted" | "denied" | "prompt";
+export interface SmsStatus { telephony: boolean; simReady: boolean; permission: SmsPerm; location: "granted" | "prompt" }
+export interface SmsResult { sent: number; total: number; results: Array<{ index: number; status: string }> }
+interface FogSmsPlugin {
+  status(): Promise<SmsStatus>;
+  requestPermissions(o: { permissions: ["sms"] }): Promise<{ sms: string }>;
+  send(o: { numbers: string[]; text: string }): Promise<SmsResult>;
+}
+let smsPlugin: FogSmsPlugin | null = null;
+function fogSms(): FogSmsPlugin {
+  smsPlugin ??= registerPlugin<FogSmsPlugin>("FogSms");
+  return smsPlugin;
+}
+
+/** Can this phone text the contacts? null on the website (no SMS there: email only). */
+export async function smsStatus(): Promise<SmsStatus | null> {
+  if (!IS_APP) return null;
+  try { return await fogSms().status(); } catch { return null; }
+}
+
+/** Shows Android's "Allow FogMitra to send SMS?" prompt; true if allowed. */
+export async function requestSms(): Promise<boolean> {
+  if (!IS_APP) return false;
+  try { return (await fogSms().requestPermissions({ permissions: ["sms"] })).sms === "granted"; } catch { return false; }
+}
+
+/** Texts each number silently from this phone's SIM. Only the crash countdown calls this. */
+export async function sendSms(numbers: string[], text: string): Promise<SmsResult> {
+  return fogSms().send({ numbers, text });
 }

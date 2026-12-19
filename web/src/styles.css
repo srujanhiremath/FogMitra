@@ -661,7 +661,7 @@ html:lang(hi-IN) .kicker { letter-spacing: 0; text-transform: none; font-size: 1
 .checklist .car-chip { margin-right: 0; transform: translateY(-1px); }
 .car-chip.a { background: var(--red); } .car-chip.b { background: var(--accent); } .car-chip.c { background: #8b8d98; }
 .field { display: grid; gap: 6px; font-size: 14px; font-weight: 550; color: var(--ink-2); }
-input[type="email"], input[type="text"], .field input { font: inherit; font-size: 16px; min-height: 46px; padding: 0 14px; border: 1px solid var(--line-2); border-radius: var(--radius-sm); background: var(--bg); color: var(--ink); width: 100%; transition: border-color .15s, box-shadow .15s; }
+input[type="email"], input[type="text"], input[type="tel"], .field input { font: inherit; font-size: 16px; min-height: 46px; padding: 0 14px; border: 1px solid var(--line-2); border-radius: var(--radius-sm); background: var(--bg); color: var(--ink); width: 100%; transition: border-color .15s, box-shadow .15s; }
 input:focus { outline: none; border-color: var(--ink); box-shadow: 0 0 0 4px rgba(17,18,20,.06); }
 .inline-form { display: flex; gap: 8px; }
 .inline-form input { flex: 1; min-width: 0; }
@@ -791,7 +791,7 @@ input[type="range"] { width: 100%; accent-color: var(--ink); }
 .setup-side .contacts { margin-top: 0; background: #121316; border-color: #222428; box-shadow: none; color: #ececea; }
 .setup-side .contacts .muted { color: #8e9097; }
 .setup-side .field { color: #c9cacd; }
-.route-drive input[type="email"], .route-drive .field input { background: #0b0c0e; border-color: #2b2d32; color: #f2f2f0; }
+.route-drive input[type="email"], .route-drive input[type="tel"], .route-drive .field input { background: #0b0c0e; border-color: #2b2d32; color: #f2f2f0; }
 .route-drive input:focus { border-color: #8e9097; box-shadow: 0 0 0 4px rgba(255,255,255,.06); }
 .route-drive .contact-list { border-color: #222428; }
 .route-drive .contact-list li + li { border-top-color: #222428; }
@@ -1241,3 +1241,15 @@ html.is-app .countdown { padding-top: calc(var(--sat) + 24px); padding-bottom: c
 /* App: vertical scrolling only. No pinch zoom, no sideways panning. */
 html.is-app, html.is-app body { overflow-x: clip; touch-action: pan-y; }
 html.is-app input, html.is-app textarea, html.is-app select { font-size: max(16px, 1em); }
+
+/* ---- B2: contact mobile numbers and checklist actions (Android app) ---- */
+.contact-phone { flex: 1 1 100%; }
+.contact-phone-btn { display: inline-flex; align-items: center; gap: 8px; width: fit-content; max-width: 100%; padding: 4px 0; border: 0; background: none; font: inherit; font-size: 13.5px; color: var(--mute); cursor: pointer; }
+.contact-phone-act { color: var(--accent); font-weight: 600; }
+.route-drive .contact-phone-btn { color: #a3a5ab; }
+.route-drive .contact-phone-act { color: #8cc8ff; }
+.contact-phone.inline-form input { min-height: 40px; }
+.add-form { display: grid; gap: 8px; }
+.add-form .btn { justify-self: start; }
+.check-act { white-space: nowrap; }
+.contact-list li:has(.contact-phone) { flex-wrap: wrap; row-gap: 6px; }

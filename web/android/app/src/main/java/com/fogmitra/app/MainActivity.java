@@ -9,6 +9,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        registerPlugin(SmsPlugin.class); // crash SMS from the driver's own SIM
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
 

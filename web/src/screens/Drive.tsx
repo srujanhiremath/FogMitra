@@ -9,9 +9,10 @@ import type { RuntimeConfig } from "../config";
 import { Contacts, loadContacts, loadName } from "../contacts";
 import { useLang, type Key } from "../i18n";
 import { hazardKey, LinkDot } from "../components";
-import { Volume2, MapPin, Activity, Users, Phone, Siren, Power, Gauge, Crosshair, TriangleAlert, ChevronRight } from "lucide-react";
+import { Volume2, MapPin, Activity, Users, Phone, Siren, Power, Gauge, Crosshair, TriangleAlert, ChevronRight, MessageSquareText } from "lucide-react";
 import { Wordmark } from "../ui/Logo";
-import { APP_BUILD, APP_VERSION, IS_APP, fetchLatest, resetZoom, type LatestApk } from "../native";
+import { APP_BUILD, APP_VERSION, IS_APP, fetchLatest, requestSms, resetZoom, sendSms, smsStatus, type LatestApk, type SmsStatus } from "../native";
+import { composeSms } from "../sms";
 import { SITE_URL } from "../site";
 import { Download } from "lucide-react";
 
@@ -36,6 +37,20 @@ function useLocationPerm(): Perm {
     return () => { if (st) st.onchange = null; };
   }, []);
   return p;
+}
+
+/** In the app: can the crash SMS go out? Re-checked when the app comes back to the front. */
+function useSms(): [SmsStatus | null, () => void] {
+  const [st, setSt] = useState<SmsStatus | null>(null);
+  const refresh = () => { void smsStatus().then(setSt); };
+  useEffect(() => {
+    if (!IS_APP) return;
+    refresh();
+    const f = () => { if (document.visibilityState === "visible") refresh(); };
+    document.addEventListener("visibilitychange", f);
+    return () => document.removeEventListener("visibilitychange", f);
+  }, []);
+  return [st, refresh];
 }
 
 const COUNTDOWN_S = 10;
@@ -63,8 +78,23 @@ export function Drive({ cfg }: { cfg: RuntimeConfig }) {
   }, [running]);
   const locPerm = useLocationPerm();
   const update = useUpdate();
-  const [nContacts, setNContacts] = useState(() => loadContacts().filter((c) => c.confirmed).length);
-  useEffect(() => { if (running) return; const id = setInterval(() => setNContacts(loadContacts().filter((c) => c.confirmed).length), 2000); return () => clearInterval(id); }, [running]);
+  const [sms, refreshSms] = useSms();
+  // In the app the WebView's permission check never says "granted": use Android's answer.
+  const [locAsked, setLocAsked] = useState<Perm | null>(null);
+  const loc: Perm = locAsked ?? (IS_APP && sms ? (sms.location === "granted" ? "ok" : locPerm) : locPerm);
+  function askLocation() {
+    navigator.geolocation.getCurrentPosition(
+      () => { setLocAsked("ok"); refreshSms(); },
+      (e) => { if (e.code === e.PERMISSION_DENIED) setLocAsked("bad"); refreshSms(); },
+      { enableHighAccuracy: true, timeout: 20000 },
+    );
+  }
+  const [nPhones, setNPhones] = useState(() => loadContacts().filter((c) => c.phone).length);
+  useEffect(() => { if (running) return; const id = setInterval(() => setNPhones(loadContacts().filter((c) => c.phone).length), 2000); return () => clearInterval(id); }, [running]);
+  const countContacts = () => { const all = loadContacts(); return { confirmed: all.filter((c) => c.confirmed).length, total: all.length }; };
+  const [nc, setNc] = useState(countContacts);
+  useEffect(() => { if (running) return; const id = setInterval(() => setNc((p) => { const n = countContacts(); return n.confirmed === p.confirmed && n.total === p.total ? p : n; }), 2000); return () => clearInterval(id); }, [running]);
+  const nContacts = nc.confirmed;
 
   useEffect(() => {
     if (!running) return;
@@ -73,6 +103,8 @@ export function Drive({ cfg }: { cfg: RuntimeConfig }) {
   }, [running]);
 
   useEffect(() => { const off = v.subscribe(setS); return () => { off(); v.stop(); stopFns.current.forEach((f) => f()); stopFns.current = []; }; }, [v]);
+  // A "could not connect" note is stale once the link is back.
+  useEffect(() => { if (s.status === "online") setNote((n) => (n?.key === "drive.noteConnect" ? null : n)); }, [s.status]);
   useEffect(() => { v.onWarn = (w) => void speakWarning(w.hazard.type, w.bucket, langRef.current); }, [v]);
   // Switching language mid-drive: fetch that language's clips too.
   useEffect(() => { if (running) preloadClips(lang, DISTANCE_BUCKETS); }, [lang, running]);
@@ -82,11 +114,29 @@ export function Drive({ cfg }: { cfg: RuntimeConfig }) {
     if (countdown == null) return;
     if (countdown <= 0) {
       setCountdown(null);
-      const ids = loadContacts().filter((c) => c.confirmed).map((c) => c.id);
-      if (!ids.length) { setNote({ key: "drive.noteNoContacts" }); return; }
+      const all = loadContacts();
+      const ids = all.filter((c) => c.confirmed).map((c) => c.id);
+      const phones = IS_APP ? all.flatMap((c) => (c.phone ? [c.phone] : [])) : [];
+      if (!ids.length && !phones.length) { setNote({ key: "drive.noteNoContacts" }); return; }
       const c = crash.current;
-      const sent = v.sendEvent("SOS", { contacts: ids, name: loadName(), detectedAt: c?.at, simulated: c?.simulated });
-      setNote(sent ? { key: "drive.noteAlerting", vars: { n: ids.length } } : { key: "drive.noteOfflineSos" });
+      const at = c?.at ?? Date.now();
+      // Email escalation through AWS (needs data); runs alongside the SMS as the backup.
+      const emailed = ids.length > 0 && v.sendEvent("SOS", { contacts: ids, name: loadName(), detectedAt: at, simulated: c?.simulated });
+      if (!phones.length) { setNote(emailed ? { key: "drive.noteAlerting", vars: { n: ids.length } } : { key: "drive.noteOfflineSos" }); return; }
+      // SMS from this phone's own SIM to every contact with a mobile number, at once. Works with no data.
+      const me = v.state.me;
+      setNote({ key: "drive.noteSmsSending", vars: { n: phones.length } });
+      const text = composeSms({ name: loadName(), lat: me?.lat, lon: me?.lon, detectedAt: at, simulated: c?.simulated });
+      void sendSms(phones, text).then(
+        (r) => {
+          const queued = r.results.filter((x) => x.status === "pending").length;
+          setNote(r.sent > 0
+            ? { key: emailed ? "drive.noteSmsSentEmail" : "drive.noteSmsSent", vars: { sent: r.sent, total: r.total } }
+            : queued > 0 ? { key: "drive.noteSmsQueued", vars: { n: queued } }
+            : { key: emailed ? "drive.noteSmsFailedEmail" : "drive.noteSmsFailed" });
+        },
+        () => setNote({ key: emailed ? "drive.noteSmsFailedEmail" : "drive.noteSmsFailed" }),
+      );
       return;
     }
     const id = setTimeout(() => setCountdown((c) => (c == null ? null : c - 1)), 1000);
@@ -95,9 +145,10 @@ export function Drive({ cfg }: { cfg: RuntimeConfig }) {
 
   function handle(ev: MotionEvent) {
     switch (ev.type) {
-      case "CRASH_SUSPECTED": v.sendEvent("CRASH_SUSPECTED", { detectedAt: ev.t }); break;
-      case "CRASH_CONFIRMED": v.sendEvent("CRASH_CONFIRMED"); crash.current = { at: ev.spikeAt, simulated: false }; setCountdown(COUNTDOWN_S); break;
-      case "CRASH_REJECTED": if (ev.reason === "kept_moving") v.sendEvent("CANCELLED"); break;
+      // An impact spike alone stays on this phone (a dropped phone or a pothole warns no one).
+      // Only a confirmed crash reaches the cars behind, stamped with the time of the impact.
+      case "CRASH_SUSPECTED": case "CRASH_REJECTED": break;
+      case "CRASH_CONFIRMED": v.sendEvent("CRASH_CONFIRMED", { detectedAt: ev.spikeAt }); crash.current = { at: ev.spikeAt, simulated: false }; setCountdown(COUNTDOWN_S); break;
       case "HARD_BRAKE": v.sendEvent("HARD_BRAKE", { detectedAt: ev.t }); break;
       case "STOPPED": v.sendEvent("STOPPED"); break;
       case "MOVING": v.sendEvent("MOVING"); break;
@@ -130,8 +181,8 @@ export function Drive({ cfg }: { cfg: RuntimeConfig }) {
   function simulateCrash() {
     const at = Date.now();
     crash.current = { at, simulated: true };
-    v.sendEvent("CRASH_SUSPECTED", { simulated: true, detectedAt: at });
-    setTimeout(() => { v.sendEvent("CRASH_CONFIRMED", { simulated: true }); setCountdown(COUNTDOWN_S); }, 1500);
+    v.sendEvent("CRASH_CONFIRMED", { simulated: true, detectedAt: at });
+    setCountdown(COUNTDOWN_S);
   }
 
   function endDrive() {
@@ -142,12 +193,23 @@ export function Drive({ cfg }: { cfg: RuntimeConfig }) {
   }
 
   if (!running) {
-    const rows: Array<{ icon: typeof Volume2; label: Key; hint: string; ok: boolean | null }> = [
+    type Row = { icon: typeof Volume2; label: Key; hint: string; ok: boolean | null; action?: { label: Key; run: () => void } };
+    const rows: Row[] = [
       { icon: Volume2, label: "drive.chkSound", hint: t("drive.chkSoundHint"), ok: null },
-      { icon: MapPin, label: "drive.chkLocation", hint: t(locPerm === "ok" ? "drive.chkLocationOk" : locPerm === "bad" ? (IS_APP ? "drive.chkLocationBadApp" : "drive.chkLocationBad") : "drive.chkLocationAsk"), ok: locPerm === "ok" ? true : locPerm === "bad" ? false : null },
+      { icon: MapPin, label: "drive.chkLocation", hint: t(loc === "ok" ? "drive.chkLocationOk" : loc === "bad" ? (IS_APP ? "drive.chkLocationBadApp" : "drive.chkLocationBad") : "drive.chkLocationAsk"), ok: loc === "ok" ? true : loc === "bad" ? false : null,
+        action: loc === "ask" ? { label: "drive.allow", run: askLocation } : undefined },
       { icon: Activity, label: "drive.chkMotion", hint: t("drive.chkMotionHint"), ok: null },
-      { icon: Users, label: "drive.chkContacts", hint: nContacts ? t("drive.chkContactsN", { n: nContacts }) : t("drive.chkContactsNone"), ok: nContacts ? true : null },
     ];
+    if (IS_APP && sms) {
+      const noSim = !sms.telephony || !sms.simReady;
+      rows.push({
+        icon: MessageSquareText, label: "drive.chkSms",
+        hint: t(noSim ? "drive.chkSmsNoSim" : sms.permission === "granted" ? (nPhones ? "drive.chkSmsOk" : "drive.chkSmsNoNumbers") : sms.permission === "denied" ? "drive.chkSmsOff" : "drive.chkSmsAsk", { n: nPhones }),
+        ok: noSim || sms.permission === "denied" ? false : sms.permission === "granted" && nPhones > 0 ? true : null,
+        action: !noSim && sms.permission === "prompt" ? { label: "drive.allow", run: () => { void requestSms().then(refreshSms); } } : undefined,
+      });
+    }
+    rows.push({ icon: Users, label: "drive.chkContacts", hint: nContacts ? t("drive.chkContactsN", { n: nContacts }) : nc.total ? t("drive.chkContactsWaiting", { n: nc.total }) : t("drive.chkContactsNone"), ok: nContacts ? true : null });
     return (
       <section className="drive-setup">
         <div className="container setup-grid">
@@ -170,11 +232,13 @@ export function Drive({ cfg }: { cfg: RuntimeConfig }) {
             <div className="checklist-card">
               <p className="check-title">{t("drive.checkTitle")}</p>
               <ul>
-                {rows.map(({ icon: I, label, hint, ok }) => (
+                {rows.map(({ icon: I, label, hint, ok, action }) => (
                   <li key={label}>
                     <span className="check-icon"><I size={18} strokeWidth={1.9} /></span>
                     <span className="check-text"><b>{t(label)}</b><span>{hint}</span></span>
-                    <span className={`chip ${ok === true ? "chip-ok" : ok === false ? "chip-bad" : "chip-idle"}`}>{ok === true ? t("drive.ready") : ok === false ? t("drive.check") : "—"}</span>
+                    {action
+                      ? <button className="btn btn-light btn-sm check-act" onClick={action.run}>{t(action.label)}</button>
+                      : <span className={`chip ${ok === true ? "chip-ok" : ok === false ? "chip-bad" : "chip-idle"}`}>{ok === true ? t("drive.ready") : ok === false ? t("drive.check") : "—"}</span>}
                   </li>
                 ))}
               </ul>
