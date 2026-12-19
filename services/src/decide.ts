@@ -9,7 +9,8 @@ export type Decision =
   | { kind: "ignore"; reason: string };
 
 const HAZARD_FOR: Partial<Record<PhoneEvent["type"], HazardType>> = {
-  CRASH_SUSPECTED: "HARD_BRAKE", // warn first as "sudden stop ahead"
+  // CRASH_SUSPECTED (an impact spike alone) is never relayed: a dropped phone or a
+  // pothole must not warn anyone. Cars behind hear only a confirmed crash.
   CRASH_CONFIRMED: "CRASH",
   HARD_BRAKE: "HARD_BRAKE",
   STOPPED: "STOPPED",
@@ -17,8 +18,8 @@ const HAZARD_FOR: Partial<Record<PhoneEvent["type"], HazardType>> = {
 
 /**
  * One hazard per device at a time: the id is derived from the device, so a
- * suspected crash upgraded to a confirmed crash replaces the same marker
- * instead of stacking two.
+ * confirmed crash after a hard brake replaces the same marker instead of
+ * stacking two.
  */
 export function hazardIdFor(deviceId: string): string {
   return `hz-${deviceId.replace(/[^A-Za-z0-9-]/g, "").slice(-24)}`;
@@ -47,6 +48,7 @@ export function decide(e: PhoneEvent): Decision {
       lat: e.lat, lon: e.lon,
       heading: e.heading,
       detectedAt: e.detectedAt,
+      ...(e.sentAt != null ? { sentAt: e.sentAt } : {}),
       expiresAt: now + ttl,
       sourceId: e.deviceId,
       simulated: e.simulated,

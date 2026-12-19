@@ -11,6 +11,8 @@ export interface PhoneEvent {
   speedKmh: number | null;
   /** Epoch ms on the phone when it detected the event. */
   detectedAt: number;
+  /** Epoch ms on the phone when it sent this message. */
+  sentAt?: number;
   simulated?: boolean;
   /** SOS only: registered contact ids (in escalation order) and the driver's first name. */
   contacts?: string[];
@@ -35,6 +37,7 @@ export function parsePhoneEvent(raw: unknown): PhoneEvent | null {
     heading: num(e.heading),
     speedKmh: num(e.speedKmh),
     detectedAt: num(e.detectedAt) ?? Date.now(),
+    sentAt: num(e.sentAt) ?? undefined,
     simulated: e.simulated === true,
     contacts: Array.isArray(e.contacts) ? e.contacts.filter((c): c is string => typeof c === "string" && CONTACT_ID.test(c)).slice(0, 5) : undefined,
     name: typeof e.name === "string" ? e.name.replace(/[^\p{L}\p{M} .'-]/gu, "").trim().slice(0, 40) || undefined : undefined,

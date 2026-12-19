@@ -96,3 +96,19 @@ describe("distanceBucket", () => {
     expect(distanceBucket(5000)).toBe(3000);
   });
 });
+
+import { relayLatencyMs } from "../src/hazard.js";
+describe("relayLatencyMs: never a misleading relay time", () => {
+  it("measures from the send time, not the detection time", () => {
+    expect(relayLatencyMs({ detectedAt: 1000, sentAt: 7000 }, 7400)).toBe(400);
+  });
+  it("falls back to the detection time for older phones", () => {
+    expect(relayLatencyMs({ detectedAt: 1000 }, 1350)).toBe(350);
+  });
+  it("hides a negative value (receiver's clock behind the sender's)", () => {
+    expect(relayLatencyMs({ detectedAt: 0, sentAt: 10_585 }, 10_000)).toBeNull();
+  });
+  it("hides an implausibly long value (receiver's clock ahead)", () => {
+    expect(relayLatencyMs({ detectedAt: 0, sentAt: 0 }, 60_000)).toBeNull();
+  });
+});

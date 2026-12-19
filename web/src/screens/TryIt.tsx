@@ -85,10 +85,11 @@ export function TryIt({ cfg }: { cfg: RuntimeConfig }) {
   }
 
   function crashA() {
-    a.sendEvent("CRASH_SUSPECTED", { simulated: true, detectedAt: Date.now() });
+    // The impact alone stays on A; only the confirmed crash goes out.
+    const at = Date.now();
     addLog("try.logImpact");
     setAState("crashed");
-    setTimeout(() => { a.sendEvent("CRASH_CONFIRMED", { simulated: true }); addLog("try.logConfirmed"); }, 1500);
+    setTimeout(() => { a.sendEvent("CRASH_CONFIRMED", { simulated: true, detectedAt: at }); addLog("try.logConfirmed"); }, 1500);
   }
 
   const line: Array<[number, number]> = useMemo(() => ROAD.slice(CRASH_S - 2600, CRASH_S + 1500, 50).map((p) => [p.lat, p.lon]), []);

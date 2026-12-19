@@ -15,11 +15,11 @@ describe("parsePhoneEvent", () => {
 
 describe("decide", () => {
   const d = (type: string) => decide(parsePhoneEvent({ ...base, type })!);
-  it("suspected crash is relayed at once as a sudden stop, no emergency yet", () => {
-    expect(d("CRASH_SUSPECTED")).toMatchObject({ kind: "publish", startEmergency: false, hazard: { type: "HARD_BRAKE" } });
+  it("an impact spike alone (suspected crash) never warns anyone", () => {
+    expect(d("CRASH_SUSPECTED")).toMatchObject({ kind: "ignore" });
   });
   it("confirmed crash replaces the same marker and starts the emergency flow", () => {
-    const s = d("CRASH_SUSPECTED"), c = d("CRASH_CONFIRMED");
+    const s = d("HARD_BRAKE"), c = d("CRASH_CONFIRMED");
     expect(c).toMatchObject({ kind: "publish", startEmergency: true, hazard: { type: "CRASH" } });
     if (s.kind === "publish" && c.kind === "publish") expect(s.hazard.id).toBe(c.hazard.id);
   });

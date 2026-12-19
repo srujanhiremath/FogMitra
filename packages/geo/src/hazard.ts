@@ -9,6 +9,8 @@ export interface Hazard extends LatLon {
   heading: number | null;
   /** Epoch ms when the source detected it. */
   detectedAt: number;
+  /** Epoch ms on the sending phone when it sent the event (measures the relay, not the detection). */
+  sentAt?: number;
   /** Epoch ms when it was published by the backend. */
   publishedAt?: number;
   expiresAt: number;
@@ -78,3 +80,16 @@ export function warningRangeM(visibilityM: number | null): number {
 
 export const HAZARD_TTL_MS = 10 * 60 * 1000;
 export const GEOHASH_PRECISION = 5; // ~4.9 km cells; cell + 8 neighbours covers >= 4.9 km around you
+
+/** Longest relay time we show; anything beyond it is a clock difference, not a real delay. */
+export const MAX_SHOWN_RELAY_MS = 10_000;
+
+/**
+ * Phone-to-phone relay time, from the sender's clock to this device's clock. The two
+ * clocks can differ by seconds, so a negative or implausibly long value is a clock
+ * difference, not a measurement: return null and show nothing.
+ */
+export function relayLatencyMs(h: Pick<Hazard, "sentAt" | "detectedAt">, now: number): number | null {
+  const ms = Math.round(now - (h.sentAt ?? h.detectedAt));
+  return ms >= 0 && ms <= MAX_SHOWN_RELAY_MS ? ms : null;
+}
