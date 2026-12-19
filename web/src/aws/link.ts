@@ -6,11 +6,21 @@ import type { RuntimeConfig } from "../config";
 
 export type LinkStatus = "connecting" | "online" | "offline";
 
+/** Events published while offline are kept this long and sent once the link is back. */
+export const QUEUE_MAX_AGE_MS = 120_000;
+const QUEUE_MAX = 20;
+const RETRY_MS = [2000, 4000, 8000, 15000];
+
 export class IotLink {
   private client: MqttClient | null = null;
   private creds: Creds | null = null;
   private subs = new Set<string>();
   private refreshTimer: ReturnType<typeof setTimeout> | undefined;
+  private retryTimer: ReturnType<typeof setTimeout> | undefined;
+  private attempt = 0;
+  private connecting = false;
+  private stopped = true;
+  private queue: { body: string; at: number }[] = [];
   status: LinkStatus = "offline";
   onStatus: (s: LinkStatus) => void = () => {};
   onMessage: (topic: string, body: unknown) => void = () => {};
@@ -19,39 +29,73 @@ export class IotLink {
 
   get deviceId() { return this.creds?.identityId ?? ""; }
 
+  /** Connect now. If it fails, or the link later drops, it keeps retrying until close(). */
   async connect(): Promise<void> {
+    this.stopped = false;
+    if (this.connecting) return;
+    this.connecting = true;
+    clearTimeout(this.retryTimer);
     this.setStatus("connecting");
-    this.creds = await getAnonymousCreds(this.cfg.region, this.cfg.identityPoolId, this.creds?.identityId);
-    const url = await presignIotUrl(this.cfg.iotEndpoint, this.cfg.region, this.creds);
-    const old = this.client;
-    const client = mqtt.connect(url, {
-      clientId: this.creds.identityId, // the IAM policy only lets an identity connect as itself
-      protocolVersion: 4,
-      clean: true,
-      keepalive: 30,
-      reconnectPeriod: 0, // we reconnect ourselves with fresh credentials
-      connectTimeout: 10000,
-    });
-    this.client = client;
-    old?.end(true);
-    await new Promise<void>((resolve, reject) => {
-      client.once("connect", () => resolve());
-      client.once("error", reject);
-    });
-    client.on("message", (topic, payload) => {
-      try { this.onMessage(topic, JSON.parse(new TextDecoder().decode(payload))); } catch { /* ignore junk */ }
-    });
-    client.on("close", () => {
-      if (this.client !== client) return;
-      this.setStatus("offline");
-      setTimeout(() => this.connect().catch(() => this.setStatus("offline")), 2000);
-    });
-    if (this.subs.size) this.subscribeChunked(client, [...this.subs]);
-    this.setStatus("online");
-    // Credentials last an hour; reconnect with fresh ones a few minutes early.
-    clearTimeout(this.refreshTimer);
-    const ms = Math.max(60_000, this.creds.expiration - Date.now() - 5 * 60_000);
-    this.refreshTimer = setTimeout(() => this.connect().catch(() => {}), ms);
+    let client: MqttClient | null = null;
+    try {
+      this.creds = await getAnonymousCreds(this.cfg.region, this.cfg.identityPoolId, this.creds?.identityId);
+      const url = await presignIotUrl(this.cfg.iotEndpoint, this.cfg.region, this.creds);
+      if (this.stopped) return;
+      const c = mqtt.connect(url, {
+        clientId: this.creds.identityId, // the IAM policy only lets an identity connect as itself
+        protocolVersion: 4,
+        clean: true,
+        keepalive: 30,
+        reconnectPeriod: 0, // we reconnect ourselves with fresh credentials
+        connectTimeout: 10000,
+      });
+      client = c;
+      c.on("error", () => {}); // failures also arrive as "close"; never let an error event go unhandled
+      const old = this.client;
+      this.client = c;
+      old?.end(true);
+      await new Promise<void>((resolve, reject) => {
+        c.once("connect", () => resolve());
+        c.once("error", reject);
+        c.once("close", () => reject(new Error("connection closed")));
+      });
+      if (this.stopped || this.client !== c) { c.end(true); return; }
+      c.on("message", (topic, payload) => {
+        try { this.onMessage(topic, JSON.parse(new TextDecoder().decode(payload))); } catch { /* ignore junk */ }
+      });
+      c.on("close", () => {
+        if (this.client !== c || this.stopped) return;
+        this.setStatus("offline");
+        this.scheduleRetry();
+      });
+      if (this.subs.size) this.subscribeChunked(c, [...this.subs]);
+      this.attempt = 0;
+      this.setStatus("online");
+      this.flush(c);
+      // Credentials last an hour; reconnect with fresh ones a few minutes early.
+      clearTimeout(this.refreshTimer);
+      const ms = Math.max(60_000, this.creds.expiration - Date.now() - 5 * 60_000);
+      this.refreshTimer = setTimeout(() => this.connect().catch(() => {}), ms);
+    } catch (e) {
+      if (client && this.client === client) { client.end(true); this.client = null; }
+      if (!this.stopped) { this.setStatus("offline"); this.scheduleRetry(); }
+      throw e;
+    } finally {
+      this.connecting = false;
+    }
+  }
+
+  /** The app came back to the screen or the network returned: reconnect now if the link is down. */
+  nudge() {
+    if (this.stopped || this.connecting || this.client?.connected) return;
+    this.attempt = 0;
+    this.connect().catch(() => {});
+  }
+
+  private scheduleRetry() {
+    clearTimeout(this.retryTimer);
+    const ms = RETRY_MS[Math.min(this.attempt++, RETRY_MS.length - 1)];
+    this.retryTimer = setTimeout(() => this.connect().catch(() => {}), ms);
   }
 
   /** Keep subscriptions equal to exactly these topics. */
@@ -70,14 +114,36 @@ export class IotLink {
     for (const part of chunks(topics)) client.subscribe(part, { qos: 1 });
   }
 
+  /**
+   * Telemetry is dropped while offline (a newer position follows within seconds).
+   * Events are queued for up to two minutes and sent in order once the link is back.
+   * Returns true when sent now.
+   */
   publish(kind: "event" | "telemetry", body: unknown, qos: 0 | 1 = 1) {
-    if (!this.client?.connected || !this.creds) return false;
-    this.client.publish(`fogmitra/${kind}/${this.creds.identityId}`, JSON.stringify(body), { qos });
+    const text = JSON.stringify(body);
+    if (!this.client?.connected || !this.creds) {
+      if (kind === "event" && !this.stopped) {
+        this.queue.push({ body: text, at: Date.now() });
+        if (this.queue.length > QUEUE_MAX) this.queue.shift();
+      }
+      return false;
+    }
+    this.client.publish(`fogmitra/${kind}/${this.creds.identityId}`, text, { qos });
     return true;
   }
 
+  private flush(c: MqttClient) {
+    const now = Date.now();
+    const due = this.queue.filter((q) => now - q.at <= QUEUE_MAX_AGE_MS);
+    this.queue = [];
+    for (const q of due) c.publish(`fogmitra/event/${this.creds!.identityId}`, q.body, { qos: 1 });
+  }
+
   close() {
+    this.stopped = true;
     clearTimeout(this.refreshTimer);
+    clearTimeout(this.retryTimer);
+    this.queue = [];
     const c = this.client;
     this.client = null;
     c?.end(true);

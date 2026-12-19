@@ -51,12 +51,38 @@ function chime(c: AudioContext) {
   }
 }
 
+// The website's file server runs at most 10 requests at once and answers "busy" (503)
+// beyond that, so clips are fetched a few at a time and retried briefly when busy.
+const MAX_PARALLEL = 3;
+const RETRY_MS = [250, 700, 1500];
+let inFlight = 0;
+const waiting: Array<() => void> = [];
+async function slot<T>(urgent: boolean, f: () => Promise<T>): Promise<T> {
+  // A warning being spoken right now never queues behind the preload.
+  if (!urgent && inFlight >= MAX_PARALLEL) await new Promise<void>((go) => waiting.push(go));
+  inFlight++;
+  try { return await f(); } finally { inFlight--; waiting.shift()?.(); }
+}
+
+async function fetchClip(url: string): Promise<ArrayBuffer> {
+  for (let i = 0; ; i++) {
+    try {
+      const r = await fetch(url);
+      if (r.ok) return await r.arrayBuffer();
+      if (r.status < 500 || i >= RETRY_MS.length) throw new Error(String(r.status)); // 404: no such clip
+    } catch (e) {
+      if (i >= RETRY_MS.length) throw e;
+    }
+    await new Promise((z) => setTimeout(z, RETRY_MS[i]));
+  }
+}
+
 const buffers = new Map<string, Promise<AudioBuffer | null>>();
-function load(url: string) {
+function load(url: string, urgent = false) {
   let p = buffers.get(url);
   if (!p) {
-    p = fetch(url).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
-      .then((b) => audio().decodeAudioData(b)).catch(() => { buffers.delete(url); return null; });
+    p = slot(urgent, () => fetchClip(url)).then((b) => audio().decodeAudioData(b))
+      .catch(() => { buffers.delete(url); return null; }); // the next warning tries again
     buffers.set(url, p);
   }
   return p;
@@ -65,6 +91,11 @@ function load(url: string) {
 export function clipUrl(type: HazardType, bucket: number, lang: Lang) {
   const kind = type === "CRASH" ? "crash" : type === "STOPPED" ? "stopped" : "brake";
   return `/audio/${lang}/${kind}-${bucket}.mp3`;
+}
+
+/** A clip that isn't here within the limit is skipped: the spoken fallback must not wait. */
+function withTimeout<T>(p: Promise<T | null>, ms: number): Promise<T | null> {
+  return Promise.race([p, new Promise<null>((z) => setTimeout(() => z(null), ms))]);
 }
 
 function playBuffer(c: AudioContext, b: AudioBuffer) {
@@ -104,7 +135,7 @@ async function say(r: Say) {
     const c = audio();
     if (c.state !== "running") await c.resume().catch(() => {});
     chime(c);
-    const [buf] = await Promise.all([load(clipUrl(r.type, r.bucket, r.lang)), new Promise((z) => setTimeout(z, 600))]);
+    const [buf] = await Promise.all([withTimeout(load(clipUrl(r.type, r.bucket, r.lang), true), 2500), new Promise((z) => setTimeout(z, 600))]);
     if (buf && c.state === "running") await playBuffer(c, buf);
     else await speakText(warningText(r.type, r.bucket, r.lang), r.lang);
   } finally {
@@ -122,7 +153,10 @@ export async function speakWarning(type: HazardType, bucket: number, lang: Lang)
   await say({ type, bucket, lang });
 }
 
-/** Load every clip for a language up front, so the first warning plays with zero delay. */
+/**
+ * Load every clip for a language up front, so the first warning plays with zero delay.
+ * Crash clips first (the warning that matters most), then sudden braking, then stopped cars.
+ */
 export function preloadClips(lang: Lang, buckets: readonly number[]) {
   for (const t of ["CRASH", "HARD_BRAKE", "STOPPED"] as HazardType[]) for (const b of buckets) void load(clipUrl(t, b, lang));
 }

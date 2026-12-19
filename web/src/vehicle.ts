@@ -2,7 +2,7 @@
 // and the Try-it screen (virtual cars). Decides locally which hazards matter.
 import {
   assessHazard, cellAndNeighbours, distanceBucket, encodeGeohash, GEOHASH_PRECISION,
-  DEFAULT_RELEVANCE, warningRangeM, type Hazard, type Me,
+  DEFAULT_RELEVANCE, relayLatencyMs, warningRangeM, type Hazard, type Me,
 } from "@fogmitra/geo";
 import { IotLink, type LinkStatus } from "./aws/link";
 import type { RuntimeConfig } from "./config";
@@ -40,12 +40,25 @@ export class Vehicle {
   }
 
   private timer: ReturnType<typeof setInterval> | undefined;
+  // Back on screen (after a call, the dialer, another app) or back on the network: reconnect at once.
+  private wake = () => { if (document.visibilityState === "visible") this.link.nudge(); };
   async start() {
-    this.timer ??= setInterval(() => this.evaluate(), 1000); // expiry + re-check
+    if (!this.timer) {
+      this.timer = setInterval(() => this.evaluate(), 1000); // expiry + re-check
+      document.addEventListener("visibilitychange", this.wake);
+      window.addEventListener("online", this.wake);
+      window.addEventListener("focus", this.wake);
+    }
     await this.link.connect();
     this.patch({ deviceId: this.link.deviceId });
   }
-  stop() { clearInterval(this.timer); this.timer = undefined; this.link.close(); }
+  stop() {
+    clearInterval(this.timer); this.timer = undefined;
+    document.removeEventListener("visibilitychange", this.wake);
+    window.removeEventListener("online", this.wake);
+    window.removeEventListener("focus", this.wake);
+    this.link.close();
+  }
 
   subscribe(fn: (s: VehicleState) => void) { this.listeners.add(fn); fn(this.state); return () => this.listeners.delete(fn); }
 
@@ -66,7 +79,7 @@ export class Vehicle {
     if (!me) return false;
     return this.link.publish("event", {
       type, lat: me.lat, lon: me.lon, heading: me.heading, speedKmh: me.speedKmh,
-      detectedAt: extra.detectedAt ?? Date.now(), simulated: !!extra.simulated,
+      detectedAt: extra.detectedAt ?? Date.now(), sentAt: Date.now(), simulated: !!extra.simulated,
       ...(extra.contacts ? { contacts: extra.contacts, name: extra.name ?? "" } : {}),
     });
   }
@@ -88,7 +101,8 @@ export class Vehicle {
       // Upgrading "sudden stop" to "crash" must be spoken again.
       if (prev && prev.type !== m.hazard.type) this.spoken.delete(m.hazard.id);
       this.hazards.set(m.hazard.id, m.hazard);
-      this.latency.set(m.hazard.id, Date.now() - m.hazard.detectedAt);
+      const ms = relayLatencyMs(m.hazard, Date.now());
+      if (ms != null) this.latency.set(m.hazard.id, ms); else this.latency.delete(m.hazard.id);
     } else if (m.action === "retract" && m.id) {
       this.hazards.delete(m.id);
       this.spoken.delete(m.id);
@@ -116,7 +130,8 @@ export class Vehicle {
         }
       }
     }
-    const lastLatencyMs = best?.latencyMs ?? this.state.lastLatencyMs;
+    // The nearest warning's own relay time, or none if its clocks disagree: never another hazard's.
+    const lastLatencyMs = best ? best.latencyMs : this.state.lastLatencyMs;
     this.patch({ hazards: [...this.hazards.values()], active: best, silenced, lastLatencyMs });
   }
 
