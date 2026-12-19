@@ -1253,3 +1253,14 @@ html.is-app input, html.is-app textarea, html.is-app select { font-size: max(16p
 .add-form .btn { justify-self: start; }
 .check-act { white-space: nowrap; }
 .contact-list li:has(.contact-phone) { flex-wrap: wrap; row-gap: 6px; }
+
+/* B3: demo road selector (app setup) and "via a nearby phone" (road mode) */
+.demo-road { border: 1px solid #222428; border-radius: 18px; background: #121316; padding: 14px 18px; display: grid; gap: 10px; }
+.demo-road-title { display: flex; align-items: center; gap: 8px; color: #d9d9d6; font-size: 15px; margin: 0; }
+.demo-road-title b { font-weight: 600; color: #f2f2f0; }
+.demo-road .fine { margin: 0; }
+.seg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 4px; border-radius: 12px; background: #1b1c20; }
+.seg button { min-width: 0; padding: 10px 6px; border: 0; border-radius: 9px; background: transparent; color: #a9abb0; font: 600 14px/1.2 var(--sans); cursor: pointer; }
+.seg button.is-on { background: #f2f2f0; color: #111214; }
+.seg button:focus-visible { outline: 2px solid #3f9fe8; outline-offset: 2px; }
+.road-via { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; padding: 6px 12px; border-radius: 999px; background: rgba(63,159,232,.14); color: #8cc8f5; font-size: clamp(14px, min(3.6vw, 2.2dvh), 17px); font-weight: 600; }

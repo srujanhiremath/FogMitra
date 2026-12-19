@@ -2,7 +2,7 @@
 // and the Try-it screen (virtual cars). Decides locally which hazards matter.
 import {
   assessHazard, cellAndNeighbours, distanceBucket, encodeGeohash, GEOHASH_PRECISION,
-  DEFAULT_RELEVANCE, relayLatencyMs, warningRangeM, type Hazard, type Me,
+  DEFAULT_RELEVANCE, incidentKey, radioKey, relayLatencyMs, warningRangeM, type Hazard, type Me,
 } from "@fogmitra/geo";
 import { IotLink, type LinkStatus } from "./aws/link";
 import type { RuntimeConfig } from "./config";
@@ -58,6 +58,8 @@ export class Vehicle {
     window.removeEventListener("online", this.wake);
     window.removeEventListener("focus", this.wake);
     this.link.close();
+    this.ownKey = null;
+    for (const [id, h] of this.hazards) if (h.via === "radio") { this.hazards.delete(id); this.spoken.delete(id); }
   }
 
   subscribe(fn: (s: VehicleState) => void) { this.listeners.add(fn); fn(this.state); return () => this.listeners.delete(fn); }
@@ -94,9 +96,40 @@ export class Vehicle {
     } catch { /* offline: live messages still work */ }
   }
 
+  /** Before any connection this phone has no AWS id yet: a per-session one keys its radio broadcasts. */
+  private sessionId = `local-${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
+  private ownKey: number | null = null;
+  /**
+   * The key this phone's own hazard carries on the radio: the same key AWS's copy of it maps to.
+   * Fixed for the whole drive once used, so a phone that connects later never mistakes its own
+   * crash, relayed back to it, for someone else's.
+   */
+  radioKey(): number { return (this.ownKey ??= radioKey(this.link.deviceId || this.sessionId)); }
+
+  /** A hazard heard from a nearby phone over Bluetooth. If AWS already told us about it, it is the same crash. */
+  addRadioHazard(h: Hazard) {
+    const k = incidentKey(h);
+    if (k === this.radioKey()) return; // our own, heard back from a relay
+    for (const known of this.hazards.values()) if (known.id !== h.id && incidentKey(known) === k) return;
+    const prev = this.hazards.get(h.id);
+    if (prev && prev.type !== h.type) this.spoken.delete(h.id);
+    this.hazards.set(h.id, prev ? { ...h, hops: Math.min(prev.hops ?? h.hops ?? 0, h.hops ?? 0) } : h);
+    this.latency.delete(h.id); // phones' clocks differ: no relay time for radio warnings
+    this.evaluate();
+  }
+
   private onHazardMessage(body: unknown) {
     const m = body as { action: string; hazard?: Hazard; id?: string };
     if (m.action === "upsert" && m.hazard) {
+      // The same crash already heard over the radio: AWS's copy takes over, and is not spoken twice.
+      const k = incidentKey(m.hazard);
+      for (const [id, known] of this.hazards) {
+        if (known.via === "radio" && incidentKey(known) === k) {
+          const said = this.spoken.get(id);
+          if (said != null && known.type === m.hazard.type) this.spoken.set(m.hazard.id, said);
+          this.hazards.delete(id); this.spoken.delete(id);
+        }
+      }
       const prev = this.hazards.get(m.hazard.id);
       // Upgrading "sudden stop" to "crash" must be spoken again.
       if (prev && prev.type !== m.hazard.type) this.spoken.delete(m.hazard.id);

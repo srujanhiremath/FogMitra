@@ -10,6 +10,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(SmsPlugin.class); // crash SMS from the driver's own SIM
+        registerPlugin(RadioPlugin.class); // offline relay over Bluetooth LE
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
 

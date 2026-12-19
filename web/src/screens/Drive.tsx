@@ -1,7 +1,7 @@
 // Drive: a white setup screen, then a dark high-contrast "road mode" that is
 // glanced at, never touched while moving.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { DISTANCE_BUCKETS, MotionDetector, type MotionEvent } from "@fogmitra/geo";
+import { DISTANCE_BUCKETS, MotionDetector, type MotionEvent, type RadioPacket } from "@fogmitra/geo";
 import { Vehicle, type VehicleState } from "../vehicle";
 import { startMotion, motionHelp, watchGps, keepAwake, type Fix, type MotionHandle, type MotionStats } from "../sensors";
 import { preloadClips, speakWarning, unlockAudio } from "../voice";
@@ -9,12 +9,14 @@ import type { RuntimeConfig } from "../config";
 import { Contacts, loadContacts, loadName } from "../contacts";
 import { useLang, type Key } from "../i18n";
 import { hazardKey, LinkDot } from "../components";
-import { Volume2, MapPin, Activity, Users, Phone, Siren, Power, Gauge, Crosshair, TriangleAlert, ChevronRight, MessageSquareText } from "lucide-react";
+import { Volume2, MapPin, Activity, Users, Phone, Siren, Power, Gauge, Crosshair, TriangleAlert, ChevronRight, MessageSquareText, Bluetooth, Route as RouteIcon } from "lucide-react";
 import { Wordmark } from "../ui/Logo";
 import { APP_BUILD, APP_VERSION, IS_APP, fetchLatest, resetZoom, composeSmsApp, smsStatus, type LatestApk, type SmsStatus } from "../native";
 import { composeSms } from "../sms";
 import { SITE_URL } from "../site";
 import { Download } from "lucide-react";
+import { RadioRelay, enableBluetooth, radioStatus, requestRadio, type RadioStatus } from "../radio";
+import { loadDemoRole, saveDemoRole, watchDemoRoad, type DemoRole } from "../demoRoad";
 
 /** In the app: the newest published APK, if it is newer than this one. */
 function useUpdate(): LatestApk | null {
@@ -53,6 +55,21 @@ function useSms(): [SmsStatus | null, () => void] {
   return [st, refresh];
 }
 
+/** In the app: can this phone warn and hear nearby phones over Bluetooth? Re-checked on return to the app. */
+function useRadio(): [RadioStatus | null, () => void] {
+  const [st, setSt] = useState<RadioStatus | null>(null);
+  const refresh = () => { void radioStatus().then(setSt); };
+  useEffect(() => {
+    if (!IS_APP) return;
+    refresh();
+    const f = () => { if (document.visibilityState === "visible") refresh(); };
+    document.addEventListener("visibilitychange", f);
+    const id = setInterval(refresh, 3000); // Bluetooth switched on from the quick settings: no visibility change
+    return () => { document.removeEventListener("visibilitychange", f); clearInterval(id); };
+  }, []);
+  return [st, refresh];
+}
+
 const COUNTDOWN_S = 10;
 interface Note { key: Key; vars?: Record<string, string | number> }
 
@@ -79,6 +96,16 @@ export function Drive({ cfg }: { cfg: RuntimeConfig }) {
   const locPerm = useLocationPerm();
   const update = useUpdate();
   const [sms, refreshSms] = useSms();
+  const [rs, refreshRadio] = useRadio();
+  const radio = useMemo(() => new RadioRelay(), []);
+  const [ra, setRa] = useState({ heard: 0, broadcasting: false, listening: false });
+  const [demo, setDemo] = useState<DemoRole>(() => (IS_APP ? loadDemoRole() : "off"));
+  const demoRef = useRef(demo); demoRef.current = demo;
+  useEffect(() => {
+    radio.onHazard = (h) => v.addRadioHazard(h);
+    radio.onActivity = setRa;
+    return () => { void radio.stop(); };
+  }, [radio, v]);
   // In the app the WebView's permission check never says "granted": use Android's answer.
   const [locAsked, setLocAsked] = useState<Perm | null>(null);
   const loc: Perm = locAsked ?? (IS_APP && sms ? (sms.location === "granted" ? "ok" : locPerm) : locPerm);
@@ -104,7 +131,7 @@ export function Drive({ cfg }: { cfg: RuntimeConfig }) {
 
   useEffect(() => { const off = v.subscribe(setS); return () => { off(); v.stop(); stopFns.current.forEach((f) => f()); stopFns.current = []; }; }, [v]);
   // A "could not connect" note is stale once the link is back.
-  useEffect(() => { if (s.status === "online") setNote((n) => (n?.key === "drive.noteConnect" ? null : n)); }, [s.status]);
+  useEffect(() => { if (s.status === "online") setNote((n) => (n?.key === "drive.noteConnect" || n?.key === "drive.noteNoSignal" ? null : n)); }, [s.status]);
   useEffect(() => { v.onWarn = (w) => void speakWarning(w.hazard.type, w.bucket, langRef.current); }, [v]);
   // Switching language mid-drive: fetch that language's clips too.
   useEffect(() => { if (running) preloadClips(lang, DISTANCE_BUCKETS); }, [lang, running]);
@@ -137,15 +164,24 @@ export function Drive({ cfg }: { cfg: RuntimeConfig }) {
     return () => clearTimeout(id);
   }, [countdown, v]);
 
+  /** This phone's crash, for the phones behind it with no signal. */
+  function broadcastCrash(at: number, simulated: boolean) {
+    const me = v.state.me;
+    if (!IS_APP || !me) return;
+    const p: RadioPacket = { key: v.radioKey(), type: "CRASH", hops: 0, simulated, lat: me.lat, lon: me.lon, heading: me.heading, detectedAt: at };
+    radio.setOwnKey(p.key);
+    void radio.broadcastOwn(p);
+  }
+
   function handle(ev: MotionEvent) {
     switch (ev.type) {
       // An impact spike alone stays on this phone (a dropped phone or a pothole warns no one).
       // Only a confirmed crash reaches the cars behind, stamped with the time of the impact.
       case "CRASH_SUSPECTED": case "CRASH_REJECTED": break;
-      case "CRASH_CONFIRMED": v.sendEvent("CRASH_CONFIRMED", { detectedAt: ev.spikeAt }); crash.current = { at: ev.spikeAt, simulated: false }; setCountdown(COUNTDOWN_S); break;
+      case "CRASH_CONFIRMED": v.sendEvent("CRASH_CONFIRMED", { detectedAt: ev.spikeAt }); broadcastCrash(ev.spikeAt, false); crash.current = { at: ev.spikeAt, simulated: false }; setCountdown(COUNTDOWN_S); break;
       case "HARD_BRAKE": v.sendEvent("HARD_BRAKE", { detectedAt: ev.t }); break;
       case "STOPPED": v.sendEvent("STOPPED"); break;
-      case "MOVING": v.sendEvent("MOVING"); break;
+      case "MOVING": v.sendEvent("MOVING"); void radio.stopOwn(); break;
     }
   }
 
@@ -156,12 +192,20 @@ export function Drive({ cfg }: { cfg: RuntimeConfig }) {
     detector.current = det;
     beginMotion(); // must start inside the tap: iOS only prompts then
     setRunning(true);
-    stopFns.current.push(watchGps((f) => { setFix(f); v.setPosition(f); det.pushGps(f.t, f.speedKmh).forEach(handle); },
-      (e) => setNote({ key: "drive.noteLocation", vars: { e } })));
+    const role = demoRef.current;
+    if (role !== "off") {
+      // Demo road: simulated positions, so no stop/start events from them reach AWS.
+      stopFns.current.push(watchDemoRoad(role, (f) => { setFix(f); v.setPosition(f); }));
+    } else {
+      stopFns.current.push(watchGps((f) => { setFix(f); v.setPosition(f); det.pushGps(f.t, f.speedKmh).forEach(handle); },
+        (e) => setNote({ key: "drive.noteLocation", vars: { e } })));
+    }
+    if (IS_APP) void radio.start();
     const tick = setInterval(() => det.tick(Date.now()).forEach(handle), 1000);
     stopFns.current.push(() => clearInterval(tick));
     stopFns.current.push(await keepAwake());
-    await v.start().catch((e: Error) => setNote({ key: "drive.noteConnect", vars: { e: e.message } }));
+    // In the app with no signal, the Bluetooth relay still carries warnings both ways.
+    await v.start().catch((e: Error) => setNote(IS_APP ? { key: "drive.noteNoSignal" } : { key: "drive.noteConnect", vars: { e: e.message } }));
   }
 
   function beginMotion() {
@@ -176,11 +220,13 @@ export function Drive({ cfg }: { cfg: RuntimeConfig }) {
     const at = Date.now();
     crash.current = { at, simulated: true };
     v.sendEvent("CRASH_CONFIRMED", { simulated: true, detectedAt: at });
+    broadcastCrash(at, true);
     setCountdown(COUNTDOWN_S);
   }
 
   function endDrive() {
     v.stop();
+    void radio.stop();
     stopFns.current.forEach((f) => f()); stopFns.current = [];
     motion.current = null; setMstats(null); setFix(null); setNote(null); setRunning(false);
     requestAnimationFrame(() => { resetZoom(); scrollTo(0, 0); }); // back to the top of the setup screen, at normal size
@@ -200,6 +246,16 @@ export function Drive({ cfg }: { cfg: RuntimeConfig }) {
         icon: MessageSquareText, label: "drive.chkSms",
         hint: t(noSim ? "drive.chkSmsNoSim" : nPhones ? "drive.chkSmsOk" : "drive.chkSmsNoNumbers", { n: nPhones }),
         ok: noSim ? false : nPhones > 0 ? true : null,
+      });
+    }
+    if (IS_APP && rs) {
+      const off = !rs.supported ? "no" : rs.permission !== "granted" ? (rs.permission === "denied" ? "denied" : "ask") : !rs.enabled ? "off" : "ok";
+      rows.push({
+        icon: Bluetooth, label: "drive.chkRadio",
+        hint: t(off === "no" ? "drive.chkRadioNo" : off === "denied" ? "drive.chkRadioDenied" : off === "ask" ? "drive.chkRadioAsk" : off === "off" ? "drive.chkRadioOff" : "drive.chkRadioOk"),
+        ok: off === "ok" ? true : off === "no" || off === "denied" ? false : null,
+        action: off === "ask" || off === "denied" ? { label: "drive.allow", run: () => { void requestRadio().then(refreshRadio); } }
+          : off === "off" ? { label: "drive.turnOn", run: () => { void enableBluetooth().then(() => setTimeout(refreshRadio, 1500)); } } : undefined,
       });
     }
     rows.push({ icon: Users, label: "drive.chkContacts", hint: nContacts ? t("drive.chkContactsN", { n: nContacts }) : nc.total ? t("drive.chkContactsWaiting", { n: nc.total }) : t("drive.chkContactsNone"), ok: nContacts ? true : null });
@@ -236,6 +292,18 @@ export function Drive({ cfg }: { cfg: RuntimeConfig }) {
                 ))}
               </ul>
             </div>
+            {IS_APP && (
+              <div className="demo-road">
+                <p className="demo-road-title"><RouteIcon size={16} /><b>{t("drive.demoRoad")}</b></p>
+                <div className="seg" role="radiogroup" aria-label={t("drive.demoRoad")}>
+                  {(["off", "ahead", "behind"] as const).map((r) => (
+                    <button key={r} role="radio" aria-checked={demo === r} className={demo === r ? "is-on" : ""}
+                      onClick={() => { setDemo(r); saveDemoRole(r); }}>{t(r === "off" ? "drive.demoOff" : r === "ahead" ? "drive.demoAhead" : "drive.demoBehind")}</button>
+                  ))}
+                </div>
+                <p className="fine">{t("drive.demoRoadHint")}</p>
+              </div>
+            )}
             <button className="btn btn-primary btn-xl start-btn" onClick={start}>{t("drive.start")}</button>
             <p className="fine">{t("drive.privacy")}</p>
             <p className="fine">{t("drive.disclaimer")}</p>
@@ -266,6 +334,7 @@ export function Drive({ cfg }: { cfg: RuntimeConfig }) {
           {mstats == null ? t("drive.motionChecking") : mstats.status === "live" ? t("drive.motionOn", { hz: mstats.hz, g: mstats.peakG.toFixed(2) }) : t("drive.motionOff")}
         </span>
         {s.lastLatencyMs != null && <span className="rchip num">{t("drive.relay", { n: s.lastLatencyMs })}</span>}
+        {IS_APP && <span className={`rchip ${ra.listening ? "rchip-ok" : ""}`}><Bluetooth size={14} />{t(ra.broadcasting ? "drive.radioBroadcasting" : ra.listening ? "drive.radioOn" : "drive.radioOff")}</span>}
       </div>
 
       <div className="road-main">
@@ -274,12 +343,14 @@ export function Drive({ cfg }: { cfg: RuntimeConfig }) {
             <div className="road-what">{t(hazardKey(w.hazard.type))}</div>
             <div className="road-dist num">{dist(w.bucket)}</div>
             <div className="road-act">{t("warn.ahead")}</div>
+            {w.hazard.via === "radio" && <div className="road-via"><Bluetooth size={16} />{t((w.hazard.hops ?? 0) > 0 ? "drive.viaRadioHops" : "drive.viaRadio", { n: (w.hazard.hops ?? 0) + 1 })}</div>}
           </> : <>
             <div className="road-ok-ring" aria-hidden="true"><i /><i /><i /></div>
             <div className="road-what">{t("warn.clear")}</div>
             <div className="road-act">{t("drive.scanning")}</div>
           </>}
           {w?.hazard.simulated && <div className="tag">{t("tag.simulated")}</div>}
+          {demo !== "off" && <div className="tag">{t("tag.demoRoad")}</div>}
         </div>
         <div className="radar" aria-hidden="true">
           <span className="radar-km">2 km</span>
@@ -299,7 +370,7 @@ export function Drive({ cfg }: { cfg: RuntimeConfig }) {
 
       <div className="road-bar">
         <a className="btn btn-danger btn-lg" href="tel:112"><Phone size={18} />{t("drive.call112")}</a>
-        <button className="btn btn-on-dark btn-lg" onClick={simulateCrash} disabled={s.status !== "online" || !fix}><Siren size={18} />{t("drive.demoCrash")}</button>
+        <button className="btn btn-on-dark btn-lg" onClick={simulateCrash} disabled={!fix || (s.status !== "online" && !IS_APP)}><Siren size={18} />{t("drive.demoCrash")}</button>
         <button className="btn btn-on-dark btn-lg btn-icon" onClick={endDrive} aria-label={t("drive.stop")} title={t("drive.stop")}><Power size={18} /></button>
       </div>
 
@@ -325,7 +396,7 @@ export function Drive({ cfg }: { cfg: RuntimeConfig }) {
           </div>
           <button className="btn btn-light btn-xl ok-btn" autoFocus onClick={() => { setCountdown(null); setNote({ key: "drive.noteGlad" }); }}>{t("drive.ok")}</button>
           <div className="countdown-row">
-            <button className="btn btn-on-dark" onClick={() => { setCountdown(null); v.sendEvent("CANCELLED"); setNote({ key: "drive.noteFalseAlarm" }); }}>{t("drive.falseAlarm")}</button>
+            <button className="btn btn-on-dark" onClick={() => { setCountdown(null); v.sendEvent("CANCELLED"); void radio.stopOwn(); setNote({ key: "drive.noteFalseAlarm" }); }}>{t("drive.falseAlarm")}</button>
             <a className="btn btn-danger" href="tel:112"><Phone size={16} />{t("drive.call112")}</a>
           </div>
         </div>

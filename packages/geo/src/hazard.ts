@@ -16,6 +16,10 @@ export interface Hazard extends LatLon {
   expiresAt: number;
   sourceId: string;
   simulated?: boolean;
+  /** Heard from a nearby phone over Bluetooth, not through AWS. */
+  via?: "radio";
+  /** Radio relays it took to arrive (0 = straight from the crashed phone). */
+  hops?: number;
 }
 
 export interface Me extends LatLon {
