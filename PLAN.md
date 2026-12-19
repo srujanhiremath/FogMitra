@@ -299,6 +299,7 @@ The hackathon app wraps the web code with Capacitor so it can ship by Sunday. Th
 - **Works with the screen locked**: crash detection, warnings and the radio relay keep running in the background.
 - **Faster**: native startup, lower warning latency, and smoother maps.
 - **Hardware-backed security**: keys in Android Keystore/StrongBox with key attestation.
+- **Crash SMS sent with no tap**: once FogMitra is on the Play Store under a verified developer account, it qualifies as an emergency and safety app for the SMS permission. The crash SMS then goes to every emergency contact automatically the moment the countdown ends, even if the driver can't touch the phone. Today's build (installed from the website) has the SMS ready in Messages, sent with one tap.
 Further along: an iPhone app, Android Auto, fleet dashboards for truck and bus operators, and integration with highway authorities' helplines and road signs.
 The README, the last 15 seconds of the video, and the pitch show this roadmap clearly.
 
