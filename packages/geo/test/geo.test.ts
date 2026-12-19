@@ -73,8 +73,10 @@ describe("assessHazard: who is behind?", () => {
   it("tolerates a gentle curve (hazard 25° off my heading)", () => {
     expect(assessHazard(carAt(800, ROAD + 25), hazard(), now).relevant).toBe(true);
   });
-  it("needs a heading", () => {
+  it("with no heading (stopped), warns only for a hazard within 500 m", () => {
     expect(assessHazard({ ...carAt(800, ROAD), heading: null }, hazard(), now)).toMatchObject({ reason: "no_heading" });
+    expect(assessHazard({ ...carAt(300, ROAD), heading: null }, hazard(), now).relevant).toBe(true);
+    expect(assessHazard({ ...carAt(300, ROAD + 180), heading: null }, hazard(), now).relevant).toBe(true);
   });
   it("a hazard with unknown heading still warns cars behind", () => {
     expect(assessHazard(carAt(800, ROAD), hazard({ heading: null }), now).relevant).toBe(true);

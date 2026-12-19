@@ -25,9 +25,10 @@ export interface RelevanceOptions {
   maxDistanceM: number;   // 2000 normally, longer in fog
   coneDeg: number;        // hazard must be within ±cone of my heading
   sameDirDeg: number;     // my heading within ±sameDir of the hazard vehicle's heading
+  stoppedRadiusM?: number; // with no heading yet (parked, or not moved since start): warn only this close
 }
 
-export const DEFAULT_RELEVANCE: RelevanceOptions = { maxDistanceM: 2000, coneDeg: 35, sameDirDeg: 35 };
+export const DEFAULT_RELEVANCE: RelevanceOptions = { maxDistanceM: 2000, coneDeg: 35, sameDirDeg: 35, stoppedRadiusM: 500 };
 
 export type Relevance =
   | { relevant: true; distanceM: number }
@@ -42,7 +43,11 @@ export function assessHazard(me: Me, h: Hazard, now: number, myId?: string, opt:
   if (myId && h.sourceId === myId) return { relevant: false, distanceM: d, reason: "self" };
   if (h.expiresAt <= now) return { relevant: false, distanceM: d, reason: "expired" };
   if (d > opt.maxDistanceM) return { relevant: false, distanceM: d, reason: "too_far" };
-  if (me.heading == null) return { relevant: false, distanceM: d, reason: "no_heading" };
+  // Not moving yet, so no direction: a crash this close is in the same queue whatever
+  // the direction. Further away it may be on another road, so stay quiet.
+  if (me.heading == null) {
+    return d <= (opt.stoppedRadiusM ?? 0) ? { relevant: true, distanceM: d } : { relevant: false, distanceM: d, reason: "no_heading" };
+  }
   // Very close hazards (< 60 m) count regardless of bearing: GPS noise dominates.
   if (d >= 60 && angleDiff(bearingDeg(me, h), me.heading) > opt.coneDeg) {
     return { relevant: false, distanceM: d, reason: "behind_or_beside" };
