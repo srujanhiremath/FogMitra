@@ -798,7 +798,12 @@ input[type="range"] { width: 100%; accent-color: var(--ink); }
 .route-drive .btn-dark { background: #f2f2f0; color: var(--ink); }
 .route-drive .btn-ghost { color: #c9cacd; }
 .route-drive .btn-ghost:hover { background: #1b1c20; }
-@media (max-width: 900px) { .setup-grid { grid-template-columns: 1fr; } .drive-setup { padding-top: 32px; } }
+@media (max-width: 900px) { .setup-grid { grid-template-columns: minmax(0, 1fr); } .drive-setup { padding-top: 32px; } }
+/* Long unbreakable text (a masked contact email) must not widen the Drive columns past the screen. */
+.setup-grid > *, .setup-main > *, .contacts > * { min-width: 0; }
+.setup-main, .contacts { grid-template-columns: minmax(0, 1fr); }
+.contact-who { white-space: nowrap; }
+@media (max-width: 900px) { .contact-list li { flex-wrap: wrap; row-gap: 6px; } .contact-who { flex: 1 1 100%; } }
 
 .road { min-height: calc(100dvh - 88px); display: grid; grid-template-rows: auto 1fr auto auto auto; gap: 16px; padding: 18px max(16px, calc(50% - 560px)) 22px; transition: background-color .4s; background: #0b0c0e; }
 .road.is-warn { background: radial-gradient(90% 60% at 50% 40%, #3a1d06 0%, #140b05 70%); }
