@@ -42,7 +42,6 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
-    <!-- Crash SMS from the driver's own SIM to their emergency contacts (never to 112). -->
-    <uses-permission android:name="android.permission.SEND_SMS" />
+    <!-- Crash SMS: the app opens Messages prefilled; no SMS permission, so Play Protect allows the install. -->
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
 </manifest>

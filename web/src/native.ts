@@ -52,14 +52,12 @@ export function resetZoom(): void {
   requestAnimationFrame(() => { m.content = FIXED_VIEWPORT; });
 }
 
-// ---- Crash SMS from the driver's own SIM (native add-on: android/.../SmsPlugin.java) ----
-export type SmsPerm = "granted" | "denied" | "prompt";
-export interface SmsStatus { telephony: boolean; simReady: boolean; permission: SmsPerm; location: "granted" | "prompt" }
-export interface SmsResult { sent: number; total: number; results: Array<{ index: number; status: string }> }
+// ---- Crash SMS: opens the phone's Messages app prefilled (native add-on: android/.../SmsPlugin.java) ----
+export interface SmsStatus { telephony: boolean; simReady: boolean; location: "granted" | "prompt" }
+export interface SmsCompose { opened: boolean; total: number }
 interface FogSmsPlugin {
   status(): Promise<SmsStatus>;
-  requestPermissions(o: { permissions: ["sms"] }): Promise<{ sms: string }>;
-  send(o: { numbers: string[]; text: string }): Promise<SmsResult>;
+  compose(o: { numbers: string[]; text: string }): Promise<SmsCompose>;
 }
 let smsPlugin: FogSmsPlugin | null = null;
 function fogSms(): FogSmsPlugin {
@@ -73,13 +71,10 @@ export async function smsStatus(): Promise<SmsStatus | null> {
   try { return await fogSms().status(); } catch { return null; }
 }
 
-/** Shows Android's "Allow FogMitra to send SMS?" prompt; true if allowed. */
-export async function requestSms(): Promise<boolean> {
-  if (!IS_APP) return false;
-  try { return (await fogSms().requestPermissions({ permissions: ["sms"] })).sms === "granted"; } catch { return false; }
-}
-
-/** Texts each number silently from this phone's SIM. Only the crash countdown calls this. */
-export async function sendSms(numbers: string[], text: string): Promise<SmsResult> {
-  return fogSms().send({ numbers, text });
+/**
+ * Opens Messages with the alert and all these numbers filled in; the driver (or anyone
+ * beside them) taps Send. FogMitra holds no SMS permission and never sends a text itself.
+ */
+export async function composeSmsApp(numbers: string[], text: string): Promise<SmsCompose> {
+  return fogSms().compose({ numbers, text });
 }

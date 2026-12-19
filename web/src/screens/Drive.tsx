@@ -11,7 +11,7 @@ import { useLang, type Key } from "../i18n";
 import { hazardKey, LinkDot } from "../components";
 import { Volume2, MapPin, Activity, Users, Phone, Siren, Power, Gauge, Crosshair, TriangleAlert, ChevronRight, MessageSquareText } from "lucide-react";
 import { Wordmark } from "../ui/Logo";
-import { APP_BUILD, APP_VERSION, IS_APP, fetchLatest, requestSms, resetZoom, sendSms, smsStatus, type LatestApk, type SmsStatus } from "../native";
+import { APP_BUILD, APP_VERSION, IS_APP, fetchLatest, resetZoom, composeSmsApp, smsStatus, type LatestApk, type SmsStatus } from "../native";
 import { composeSms } from "../sms";
 import { SITE_URL } from "../site";
 import { Download } from "lucide-react";
@@ -123,18 +123,12 @@ export function Drive({ cfg }: { cfg: RuntimeConfig }) {
       // Email escalation through AWS (needs data); runs alongside the SMS as the backup.
       const emailed = ids.length > 0 && v.sendEvent("SOS", { contacts: ids, name: loadName(), detectedAt: at, simulated: c?.simulated });
       if (!phones.length) { setNote(emailed ? { key: "drive.noteAlerting", vars: { n: ids.length } } : { key: "drive.noteOfflineSos" }); return; }
-      // SMS from this phone's own SIM to every contact with a mobile number, at once. Works with no data.
+      // SMS from this phone's own SIM: Messages opens with the alert and every contact's number
+      // filled in, one tap on Send. Works with no data.
       const me = v.state.me;
-      setNote({ key: "drive.noteSmsSending", vars: { n: phones.length } });
       const text = composeSms({ name: loadName(), lat: me?.lat, lon: me?.lon, detectedAt: at, simulated: c?.simulated });
-      void sendSms(phones, text).then(
-        (r) => {
-          const queued = r.results.filter((x) => x.status === "pending").length;
-          setNote(r.sent > 0
-            ? { key: emailed ? "drive.noteSmsSentEmail" : "drive.noteSmsSent", vars: { sent: r.sent, total: r.total } }
-            : queued > 0 ? { key: "drive.noteSmsQueued", vars: { n: queued } }
-            : { key: emailed ? "drive.noteSmsFailedEmail" : "drive.noteSmsFailed" });
-        },
+      void composeSmsApp(phones, text).then(
+        (r) => setNote({ key: emailed ? "drive.noteSmsOpenedEmail" : "drive.noteSmsOpened", vars: { n: r.total } }),
         () => setNote({ key: emailed ? "drive.noteSmsFailedEmail" : "drive.noteSmsFailed" }),
       );
       return;
@@ -204,9 +198,8 @@ export function Drive({ cfg }: { cfg: RuntimeConfig }) {
       const noSim = !sms.telephony || !sms.simReady;
       rows.push({
         icon: MessageSquareText, label: "drive.chkSms",
-        hint: t(noSim ? "drive.chkSmsNoSim" : sms.permission === "granted" ? (nPhones ? "drive.chkSmsOk" : "drive.chkSmsNoNumbers") : sms.permission === "denied" ? "drive.chkSmsOff" : "drive.chkSmsAsk", { n: nPhones }),
-        ok: noSim || sms.permission === "denied" ? false : sms.permission === "granted" && nPhones > 0 ? true : null,
-        action: !noSim && sms.permission === "prompt" ? { label: "drive.allow", run: () => { void requestSms().then(refreshSms); } } : undefined,
+        hint: t(noSim ? "drive.chkSmsNoSim" : nPhones ? "drive.chkSmsOk" : "drive.chkSmsNoNumbers", { n: nPhones }),
+        ok: noSim ? false : nPhones > 0 ? true : null,
       });
     }
     rows.push({ icon: Users, label: "drive.chkContacts", hint: nContacts ? t("drive.chkContactsN", { n: nContacts }) : nc.total ? t("drive.chkContactsWaiting", { n: nc.total }) : t("drive.chkContactsNone"), ok: nContacts ? true : null });
