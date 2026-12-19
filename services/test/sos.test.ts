@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { composeAlert, EMAIL, newAckCode, newContactId } from "../src/sos.js";
+import { composeAlert, contactIdsIn, EMAIL, newAckCode, newContactId, policyWith, policyWithout } from "../src/sos.js";
 import { decide, incidentIdFor } from "../src/decide.js";
 import { CONTACT_ID, parsePhoneEvent } from "../src/events.js";
 
@@ -53,5 +53,20 @@ describe("SOS decisions", () => {
   it("sanitises the name", () => {
     expect(parsePhoneEvent({ ...base, name: "<b>Riya</b>" })!.name).toBe("bRiyab");
     expect(parsePhoneEvent({ ...base, name: "रिया" })!.name).toBe("रिया");
+  });
+});
+
+describe("one subscription shared by several contact ids", () => {
+  const p1 = JSON.stringify({ contactId: ["c-aaaaaaaaaaaa"] });
+  it("adds an id once and keeps the others", () => {
+    expect(JSON.parse(policyWith(p1, "c-bbbbbbbbbbbb")).contactId).toEqual(["c-aaaaaaaaaaaa", "c-bbbbbbbbbbbb"]);
+    expect(JSON.parse(policyWith(p1, "c-aaaaaaaaaaaa")).contactId).toEqual(["c-aaaaaaaaaaaa"]);
+    expect(JSON.parse(policyWith(undefined, "c-bbbbbbbbbbbb")).contactId).toEqual(["c-bbbbbbbbbbbb"]);
+  });
+  it("removes an id, and says when none are left", () => {
+    const p2 = policyWith(p1, "c-bbbbbbbbbbbb");
+    expect(JSON.parse(policyWithout(p2, "c-aaaaaaaaaaaa")!).contactId).toEqual(["c-bbbbbbbbbbbb"]);
+    expect(policyWithout(p1, "c-aaaaaaaaaaaa")).toBeNull();
+    expect(contactIdsIn("not json")).toEqual([]);
   });
 });

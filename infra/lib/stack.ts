@@ -199,9 +199,9 @@ export class FogMitraStack extends Stack {
     lifecycle.grantTaskResponse(apiFn);
     apiFn.addEnvironment("TOPIC_ARN", alertsTopic.topicArn);
     table.grantReadWriteData(apiFn);
-    apiFn.addToRolePolicy(new iam.PolicyStatement({ actions: ["sns:Subscribe"], resources: [alertsTopic.topicArn] }));
+    apiFn.addToRolePolicy(new iam.PolicyStatement({ actions: ["sns:Subscribe", "sns:ListSubscriptionsByTopic"], resources: [alertsTopic.topicArn] }));
     // SNS authorizes these against the topic ARN, not the subscription ARN.
-    apiFn.addToRolePolicy(new iam.PolicyStatement({ actions: ["sns:GetSubscriptionAttributes", "sns:Unsubscribe"], resources: [alertsTopic.topicArn, `${alertsTopic.topicArn}:*`] }));
+    apiFn.addToRolePolicy(new iam.PolicyStatement({ actions: ["sns:GetSubscriptionAttributes", "sns:SetSubscriptionAttributes", "sns:Unsubscribe"], resources: [alertsTopic.topicArn, `${alertsTopic.topicArn}:*`] }));
     api.addRoutes({ path: "/contacts", methods: [apigw.HttpMethod.POST], integration: new HttpLambdaIntegration("ContactsInt", apiFn) });
     api.addRoutes({ path: "/contacts/{id}", methods: [apigw.HttpMethod.GET, apigw.HttpMethod.DELETE], integration: new HttpLambdaIntegration("ContactInt", apiFn) });
     api.addRoutes({ path: "/ack/{code}", methods: [apigw.HttpMethod.GET], integration: new HttpLambdaIntegration("AckInt", apiFn) });

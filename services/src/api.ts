@@ -6,10 +6,10 @@
 //   GET    /ack/{code}             a contact acknowledges an alert (resumes Step Functions)
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { DynamoDBDocumentClient, QueryCommand, PutCommand, GetCommand, DeleteCommand } from "@aws-sdk/lib-dynamodb";
-import { SNSClient, SubscribeCommand, GetSubscriptionAttributesCommand, UnsubscribeCommand } from "@aws-sdk/client-sns";
+import { SNSClient, SubscribeCommand, GetSubscriptionAttributesCommand, SetSubscriptionAttributesCommand, UnsubscribeCommand, ListSubscriptionsByTopicCommand } from "@aws-sdk/client-sns";
 import { SFNClient, SendTaskSuccessCommand } from "@aws-sdk/client-sfn";
 import type { APIGatewayProxyEventV2, APIGatewayProxyResultV2 } from "aws-lambda";
-import { EMAIL, newContactId } from "./sos.js";
+import { EMAIL, newContactId, policyWith, policyWithout } from "./sos.js";
 import { CONTACT_ID } from "./events.js";
 
 const { TABLE_NAME: TABLE, TOPIC_ARN } = process.env as Record<string, string>;
@@ -55,27 +55,75 @@ async function addContact(ev: APIGatewayProxyEventV2) {
   const email = typeof body.email === "string" ? body.email.trim() : "";
   if (!EMAIL.test(email)) return json(400, { error: "Enter a valid email address" });
   const contactId = newContactId();
-  const sub = await sns.send(new SubscribeCommand({
-    TopicArn: TOPIC_ARN, Protocol: "email", Endpoint: email, ReturnSubscriptionArn: true,
-    Attributes: { FilterPolicy: JSON.stringify({ contactId: [contactId] }) }, // each alert reaches exactly one inbox
-  }));
+  let arn: string;
+  try {
+    const sub = await sns.send(new SubscribeCommand({
+      TopicArn: TOPIC_ARN, Protocol: "email", Endpoint: email, ReturnSubscriptionArn: true,
+      Attributes: { FilterPolicy: JSON.stringify({ contactId: [contactId] }) }, // each alert reaches exactly one inbox
+    }));
+    arn = sub.SubscriptionArn!;
+  } catch (e) {
+    // SNS keeps one subscription per address. If this address was added before (another
+    // phone, a reinstall), it refuses a second one "with different attributes": reuse it.
+    if (!isAlreadySubscribed(e)) throw e;
+    const existing = await existingSubscription(email);
+    if (!existing) return json(409, { error: "This address is still waiting to confirm an earlier FogMitra email. Ask them to tap “Confirm subscription” in it, then add them again." });
+    arn = existing;
+    const a = await sns.send(new GetSubscriptionAttributesCommand({ SubscriptionArn: arn }));
+    await sns.send(new SetSubscriptionAttributesCommand({ SubscriptionArn: arn, AttributeName: "FilterPolicy", AttributeValue: policyWith(a.Attributes?.FilterPolicy, contactId) }));
+    console.log(JSON.stringify({ msg: "contact reuses an existing subscription", contactId }));
+  }
   // The email address lives only in SNS; we keep just the subscription pointer.
-  await ddb.send(new PutCommand({ TableName: TABLE, Item: { pk: `CONTACT#${contactId}`, sk: "CONTACT", subscriptionArn: sub.SubscriptionArn, createdAt: Date.now() } }));
-  return json(201, { contactId, confirmed: false });
+  await ddb.send(new PutCommand({ TableName: TABLE, Item: { pk: `CONTACT#${contactId}`, sk: "CONTACT", subscriptionArn: arn, createdAt: Date.now() } }));
+  return json(201, { contactId, confirmed: await isConfirmed(arn) });
+}
+
+function isAlreadySubscribed(e: unknown): boolean {
+  const { name, message } = e as { name?: string; message?: string };
+  return name === "InvalidParameterException" && /already exists/i.test(message ?? "");
+}
+
+/** The ARN of this address's subscription on our topic, if SNS will give it to us. */
+async function existingSubscription(email: string): Promise<string | undefined> {
+  // Subscribing again with no attributes returns the existing subscription.
+  try {
+    const sub = await sns.send(new SubscribeCommand({ TopicArn: TOPIC_ARN, Protocol: "email", Endpoint: email, ReturnSubscriptionArn: true }));
+    if (sub.SubscriptionArn?.startsWith("arn:")) return sub.SubscriptionArn;
+  } catch (e) { if (!isAlreadySubscribed(e)) throw e; }
+  // Otherwise look it up. Confirmed subscriptions are listed with their ARN; pending ones are not.
+  let next: string | undefined;
+  do {
+    const page = await sns.send(new ListSubscriptionsByTopicCommand({ TopicArn: TOPIC_ARN, NextToken: next }));
+    const hit = page.Subscriptions?.find((s) => s.Protocol === "email" && s.Endpoint?.toLowerCase() === email.toLowerCase() && s.SubscriptionArn?.startsWith("arn:"));
+    if (hit) return hit.SubscriptionArn;
+    next = page.NextToken;
+  } while (next);
+  return undefined;
+}
+
+async function isConfirmed(arn: string): Promise<boolean> {
+  const a = await sns.send(new GetSubscriptionAttributesCommand({ SubscriptionArn: arn }));
+  return a.Attributes?.PendingConfirmation === "false";
 }
 
 async function contactStatus(id: string) {
   if (!CONTACT_ID.test(id)) return json(400, { error: "bad id" });
   const item = (await ddb.send(new GetCommand({ TableName: TABLE, Key: { pk: `CONTACT#${id}`, sk: "CONTACT" } }))).Item;
   if (!item) return json(404, { error: "unknown contact" });
-  const a = await sns.send(new GetSubscriptionAttributesCommand({ SubscriptionArn: item.subscriptionArn }));
-  return json(200, { contactId: id, confirmed: a.Attributes?.PendingConfirmation === "false" });
+  return json(200, { contactId: id, confirmed: await isConfirmed(item.subscriptionArn) });
 }
 
 async function removeContact(id: string) {
   const item = (await ddb.send(new GetCommand({ TableName: TABLE, Key: { pk: `CONTACT#${id}`, sk: "CONTACT" } }))).Item;
   if (item) {
-    await sns.send(new UnsubscribeCommand({ SubscriptionArn: item.subscriptionArn })).catch(() => {});
+    // The subscription may be shared with other contact ids for the same address:
+    // drop just this id, and unsubscribe only when it was the last one.
+    try {
+      const a = await sns.send(new GetSubscriptionAttributesCommand({ SubscriptionArn: item.subscriptionArn }));
+      const rest = policyWithout(a.Attributes?.FilterPolicy, id);
+      if (rest) await sns.send(new SetSubscriptionAttributesCommand({ SubscriptionArn: item.subscriptionArn, AttributeName: "FilterPolicy", AttributeValue: rest }));
+      else await sns.send(new UnsubscribeCommand({ SubscriptionArn: item.subscriptionArn }));
+    } catch (e) { console.warn("unsubscribe failed", (e as Error).name); }
     await ddb.send(new DeleteCommand({ TableName: TABLE, Key: { pk: `CONTACT#${id}`, sk: "CONTACT" } }));
   }
   return json(200, { removed: true });

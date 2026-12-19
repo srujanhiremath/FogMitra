@@ -55,3 +55,27 @@ export function newAckCode(rand: () => number = Math.random): string {
 }
 
 export const EMAIL = /^[^\s@<>()",;]{1,64}@[A-Za-z0-9.-]{1,190}\.[A-Za-z]{2,24}$/;
+
+// One email address = one SNS subscription (SNS refuses a second subscription for the
+// same address on the same topic). When the same address is added again (another phone,
+// a reinstalled app), its subscription's filter policy lists every contact id that
+// points at it, so an alert for any of them reaches that inbox.
+const MAX_IDS_PER_ADDRESS = 50; // well under the SNS filter-policy size limits
+
+export function contactIdsIn(policy: string | undefined): string[] {
+  try {
+    const ids = (JSON.parse(policy ?? "{}") as { contactId?: unknown }).contactId;
+    return Array.isArray(ids) ? ids.filter((x): x is string => typeof x === "string") : [];
+  } catch { return []; }
+}
+
+export function policyWith(policy: string | undefined, id: string): string {
+  const ids = [...contactIdsIn(policy).filter((x) => x !== id), id].slice(-MAX_IDS_PER_ADDRESS);
+  return JSON.stringify({ contactId: ids });
+}
+
+/** The policy without this id, or null when no contact is left (then unsubscribe). */
+export function policyWithout(policy: string | undefined, id: string): string | null {
+  const ids = contactIdsIn(policy).filter((x) => x !== id);
+  return ids.length ? JSON.stringify({ contactId: ids }) : null;
+}
