@@ -3,8 +3,10 @@ import { loadConfig, type RuntimeConfig } from "./config";
 import { LangProvider, useLang } from "./i18n";
 import { Landing } from "./screens/Landing";
 import { Wordmark } from "./ui/Logo";
-import { Car } from "lucide-react";
+import { Car, Globe, Smartphone } from "lucide-react";
 import { goSection } from "./ui/nav";
+import { IS_APP, initApp } from "./native";
+import { SITE_URL } from "./site";
 
 // Map and messaging libraries load only on the pages that need them.
 // If a new version was deployed while this tab was open, the old file names are gone:
@@ -17,12 +19,18 @@ function load<T>(f: () => Promise<T>): Promise<T> {
 }
 const Drive = lazy(() => load(() => import("./screens/Drive")).then((m) => ({ default: m.Drive })));
 const TryIt = lazy(() => load(() => import("./screens/TryIt")).then((m) => ({ default: m.TryIt })));
+const Download = lazy(() => load(() => import("./screens/Download")).then((m) => ({ default: m.Download })));
 
-const ROUTES = ["#/", "#/try", "#/drive"] as const;
+const ROUTES = ["#/", "#/try", "#/drive", "#/download"] as const;
 type Route = (typeof ROUTES)[number];
+// The Android app opens straight into Drive (with Contacts); the landing page and Try it stay on the website.
+const APP_ROUTES: readonly Route[] = ["#/drive"];
 
 function useRoute(): Route {
-  const get = () => ((ROUTES as readonly string[]).includes(location.hash) ? location.hash : "#/") as Route;
+  const get = (): Route => {
+    if (IS_APP) return (APP_ROUTES as readonly string[]).includes(location.hash) ? (location.hash as Route) : "#/drive";
+    return ((ROUTES as readonly string[]).includes(location.hash) ? location.hash : "#/") as Route;
+  };
   const [r, setR] = useState<Route>(get);
   useEffect(() => {
     const f = () => { setR(get()); scrollTo(0, 0); };
@@ -33,7 +41,41 @@ function useRoute(): Route {
 }
 
 export function App() {
-  return <LangProvider><Shell /></LangProvider>;
+  useEffect(() => { void initApp(); }, []);
+  return <LangProvider>{IS_APP ? <AppShell /> : <Shell />}</LangProvider>;
+}
+
+/** The Android app: one screen (Drive + Contacts), the language switch and a link to the website. */
+function AppShell() {
+  const { t, lang, setLang } = useLang();
+  const [cfg, setCfg] = useState<RuntimeConfig | null>(null);
+  const [err, setErr] = useState(false);
+  useEffect(() => {
+    document.documentElement.dataset.route = "drive";
+    document.documentElement.classList.add("is-app");
+    loadConfig().then(setCfg, () => setErr(true));
+  }, []);
+  return (
+    <div className="app route-drive">
+      <header className="nav">
+        <div className="nav-pill">
+          <span className="brand"><Wordmark size={26} /></span>
+          <div className="nav-end">
+            <button className="lang" onClick={() => setLang(lang === "en" ? "hi" : "en")} aria-label={t("lang.aria")} lang={lang === "en" ? "hi" : "en"}>
+              {t("lang.switchTo")}
+            </button>
+            <a className="nav-drive" href={SITE_URL} target="_blank" rel="noreferrer"><Globe size={16} />{t("app.website")}</a>
+          </div>
+        </div>
+      </header>
+      <main>
+        {err && <p className="banner" role="alert">{t("app.configError")}</p>}
+        <Suspense fallback={<div className="loading" aria-busy="true" />}>
+          {cfg && <Drive cfg={cfg} />}
+        </Suspense>
+      </main>
+    </div>
+  );
 }
 
 const NAV = [
@@ -68,7 +110,7 @@ function Shell() {
     document.documentElement.dataset.route = r;
     document.querySelector('meta[name="theme-color"]')?.setAttribute("content", r === "drive" ? "#0b0c0e" : "#ffffff");
   }, [route]);
-  const needsAws = route !== "#/";
+  const needsAws = route === "#/drive" || route === "#/try";
   useEffect(() => { if (needsAws && !cfg) loadConfig().then(setCfg, () => setErr(true)); }, [needsAws, cfg]);
 
   return (
@@ -85,7 +127,8 @@ function Shell() {
             <button className="lang" onClick={() => setLang(lang === "en" ? "hi" : "en")} aria-label={t("lang.aria")} lang={lang === "en" ? "hi" : "en"}>
               {t("lang.switchTo")}
             </button>
-            <a className="nav-drive" href="#/drive" aria-current={route === "#/drive" ? "page" : undefined}><Car size={16} />{t("nav.drive")}</a>
+            <a className="nav-drive nav-app" href="#/download" aria-label={t("nav.app")} aria-current={route === "#/download" ? "page" : undefined}><Smartphone size={16} /><span className="nav-app-t">{t("nav.app")}</span></a>
+            <a className="nav-drive nav-drv" href="#/drive" aria-label={t("nav.drive")} aria-current={route === "#/drive" ? "page" : undefined}><Car size={16} /><span className="nav-drive-t">{t("nav.drive")}</span></a>
             <a className="nav-cta" href="#/try" aria-current={route === "#/try" ? "page" : undefined}><span className="hide-sm">{t("nav.cta")}</span><span className="show-sm">{t("nav.try")}</span></a>
           </div>
         </div>
@@ -96,6 +139,7 @@ function Shell() {
         <Suspense fallback={<div className="loading" aria-busy="true" />}>
           {cfg && route === "#/drive" && <Drive cfg={cfg} />}
           {cfg && route === "#/try" && <TryIt cfg={cfg} />}
+          {route === "#/download" && <Download />}
         </Suspense>
       </main>
     </div>

@@ -173,6 +173,7 @@ export function Landing() {
               <h4>{t("foot.product")}</h4>
               <a href="#/try">{t("nav.try")}</a>
               <a href="#/drive">{t("nav.drive")}</a>
+              <a href="#/download">{t("nav.app")}</a>
               <a href="#/" onClick={(e) => { e.preventDefault(); goSection("how"); }}>{t("nav.how")}</a>
               <a href="#/" onClick={(e) => { e.preventDefault(); goSection("roadmap"); }}>{t("nav.roadmap")}</a>
             </nav>

@@ -8,3 +8,4 @@ web/public/config.json
 cdk-outputs.json
 .private/
 .claude/
+dist-apk/

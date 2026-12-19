@@ -4,6 +4,9 @@ export const VIDEO_URL = "";
 
 export const REPO_URL = "https://github.com/srujanhiremath/FogMitra";
 
+/** The live website (stack output FogMitra.Url). The Android app fetches its settings and updates from here. */
+export const SITE_URL = "https://au47cadzq4.execute-api.ap-south-1.amazonaws.com";
+
 /** The YouTube video ID from any common link form, or null. */
 export function youTubeId(url: string): string | null {
   const m = url.match(/(?:youtu\.be\/|v=|embed\/|shorts\/)([\w-]{11})/);

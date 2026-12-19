@@ -1,6 +1,6 @@
 // Roadmap: what is already built leads (big, with what each part does), what comes
 // next follows (smaller). The rising line shows reach over time; we are at step 2.
-import { Check, Smartphone, Cpu, Truck, Globe } from "lucide-react";
+import { Check, Smartphone, Cpu, Truck, Globe, ArrowRight } from "lucide-react";
 import { useLang, type Key } from "../i18n";
 import { Hl } from "../ui/Hl";
 
@@ -73,6 +73,7 @@ export function Roadmap() {
                       <ul className="rmb-list">
                         {t(`rm.${n}.items` as Key).split(" · ").map((it) => <li key={it}><i><Check size={12} strokeWidth={3} /></i><span><Hl text={it} /></span></li>)}
                       </ul>
+                      {n === 2 && <a className="rmb-link" href="#/download">{t("rm.download")}<ArrowRight size={15} /></a>}
                     </article>
                   );
                 })}

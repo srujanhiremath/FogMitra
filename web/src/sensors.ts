@@ -1,6 +1,7 @@
 // Phone sensors: GPS (speed, heading) and motion (impact spikes).
 import { bearingDeg, distanceM, type Me } from "@fogmitra/geo";
 import type { Key } from "./i18n";
+import { IS_APP, keepScreenOn } from "./native";
 
 export interface Fix extends Me { accuracyM: number; t: number }
 
@@ -99,6 +100,7 @@ export function startMotion(onSample: (t: number, linearMagMs2: number) => void)
 /** Which help text to show when motion readings are not arriving (a dictionary key). */
 export function motionHelp(status: MotionStatus): Key | null {
   const ua = navigator.userAgent;
+  if (IS_APP) return "motion.app";
   if (/FBAN|FBAV|Instagram|WhatsApp|Line\/|wv\)/i.test(ua)) return "motion.inApp";
   const ios = /iPhone|iPad/.test(ua), android = /Android/.test(ua);
   switch (status) {
@@ -111,6 +113,7 @@ export function motionHelp(status: MotionStatus): Key | null {
 }
 
 export async function keepAwake(): Promise<() => void> {
+  if (IS_APP) return keepScreenOn().catch(() => () => {});
   try {
     let lock = await navigator.wakeLock.request("screen");
     const again = async () => { if (document.visibilityState === "visible") lock = await navigator.wakeLock.request("screen"); };

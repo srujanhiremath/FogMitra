@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The full round FogMitra logo (web/public/icon.svg), for the launch screen. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="96dp" android:height="96dp" android:viewportWidth="64" android:viewportHeight="64">
+    <path android:pathData="M32,32m-31,0a31,31 0,1 1,62 0a31,31 0,1 1,-62 0">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="1" android:startY="1" android:endX="63" android:endY="63">
+                <item android:offset="0" android:color="#FFC4E9FF" />
+                <item android:offset="1" android:color="#FF3F9FE8" />
+            </gradient>
+        </aapt:attr>
+    </path>
+        <path android:pathData="M16.5,26.5a22,22 0,0 1,31 0" android:strokeColor="#FFFFFF" android:strokeAlpha="0.55" android:strokeWidth="3.8" android:strokeLineCap="round" />
+        <path android:pathData="M22.5,32.5a13.5,13.5 0,0 1,19 0" android:strokeColor="#FFFFFF" android:strokeAlpha="0.9" android:strokeWidth="3.8" android:strokeLineCap="round" />
+        <path android:pathData="M15,49h34" android:strokeColor="#FFFFFF" android:strokeAlpha="0.9" android:strokeWidth="3.8" android:strokeLineCap="round" />
+        <path android:pathData="M32,39m-5.2,0a5.2,5.2 0,1 1,10.4 0a5.2,5.2 0,1 1,-10.4 0" android:fillColor="#FF6A1F" />
+</vector>

@@ -1155,3 +1155,89 @@ body { overflow-x: clip; }
   .hero-copy .cta-row .btn-lg { height: 46px; padding: 0 15px; font-size: 14px; gap: 6px; }
   .hero-copy .cta-row .btn-lg svg { width: 16px; height: 16px; }
 }
+
+/* ---- Android app link in the nav ------------------------------------------ */
+@media (max-width: 1240px) { .nav-app .nav-app-t { display: none; } .nav-app { padding: 0 12px; } }
+
+/* ---- Download page (#/download) ------------------------------------------- */
+.dl { padding-block: 64px 104px; }
+.dl-head { max-width: 760px; }
+.dl-title { margin-top: 12px; }
+.dl-sub { margin-top: 18px; }
+/* download card and QR card: one row, same height, both edges lined up */
+.dl-row { margin-top: 36px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 420px); gap: 16px; align-items: stretch; }
+.dl-card { padding: 24px; border: 1px solid var(--line); border-radius: 20px; background: var(--bg); box-shadow: var(--shadow); display: flex; flex-direction: column; justify-content: center; }
+.dl-wait { color: var(--mute); }
+.dl-btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px; text-decoration: none; width: 100%; max-width: 360px; }
+.dl-meta { list-style: none; margin: 18px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 18px; color: var(--ink-2); font-size: 14.5px; }
+.dl-meta b { color: var(--ink); font-weight: 650; }
+/* checksum stays folded away until asked for */
+.dl-sha { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+.dl-sha summary { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; cursor: pointer; list-style: none; font-size: 13.5px; font-weight: 600; color: var(--mute); border-radius: 8px; }
+.dl-sha summary::-webkit-details-marker { display: none; }
+.dl-sha summary:hover { color: var(--ink); }
+.dl-sha-chev { transition: transform .2s; }
+.dl-sha[open] .dl-sha-chev { transform: rotate(180deg); }
+.dl-sha-body { margin-top: 10px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center; }
+.dl-sha code { font: 12.5px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; color: var(--ink-2); word-break: break-all; background: var(--bg-soft); border-radius: 8px; padding: 8px 10px; }
+.dl-copy { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px; border-radius: var(--pill); border: 1px solid var(--line-2); background: var(--bg); color: var(--ink); font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+.dl-copy:hover { background: var(--bg-soft); }
+.dl-qr { padding: 24px; border: 1px solid var(--line); border-radius: 20px; background: var(--bg-soft); display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 20px; color: var(--ink-2); font-size: 14.5px; line-height: 1.5; }
+.dl-qr-img { width: 132px; height: 132px; padding: 10px; background: #fff; border-radius: 12px; box-shadow: 0 0 0 1px var(--line); }
+.dl-qr-img svg { width: 100%; height: 100%; display: block; }
+.dl-h3 { margin-top: 72px; font-family: var(--serif); font-weight: 400; font-size: clamp(26px, 3vw, 34px); }
+/* steps and the notes under them share the same four columns */
+.dl-steps, .dl-more { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.dl-steps { margin: 24px 0 0; }
+.dl-steps li { padding: 20px; border: 1px solid var(--line); border-radius: 16px; color: var(--ink-2); font-size: 15px; }
+.dl-n { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--ink); color: #fff; font-size: 14px; font-weight: 650; margin-bottom: 12px; }
+.dl-more { margin: 16px 0 0; }
+.dl-more > div { padding: 20px; border-radius: 16px; background: var(--bg-soft); color: var(--ink-2); font-size: 14.5px; }
+.dl-more svg { color: var(--mute); margin-bottom: 10px; }
+.dl-more b { display: block; color: var(--ink); margin-bottom: 4px; }
+.dl-fine { margin-top: 28px; max-width: 80ch; }
+@media (max-width: 960px) {
+  .dl-row { grid-template-columns: minmax(0, 1fr); }
+  .dl-steps, .dl-more { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 720px) {
+  .dl { padding-block: 32px 72px; }
+  .dl-card { padding: 18px; }
+  .dl-btn { max-width: none; }
+  .dl-qr { display: none; } /* on a phone, the QR code points at the page you're already on */
+  .dl-steps, .dl-more { grid-template-columns: minmax(0, 1fr); }
+  .dl-h3 { margin-top: 48px; }
+  .dl-sha-body { grid-template-columns: minmax(0, 1fr); justify-items: start; }
+}
+
+/* ---- Inside the Android app ------------------------------------------------ */
+.app-ver { margin-top: 10px; }
+.app-update, .get-app { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 18px; padding: 12px 16px; border-radius: 14px; font-size: 14.5px; }
+.app-update { background: rgba(232,89,12,.14); color: #ffb98c; border: 1px solid rgba(232,89,12,.35); }
+.get-app { background: rgba(255,255,255,.05); color: #c9cbd0; border: 1px solid rgba(255,255,255,.1); }
+.app-update a, .get-app a { color: #fff; font-weight: 650; display: inline-flex; align-items: center; gap: 6px; }
+.rmb-link { margin-top: 16px; display: inline-flex; align-items: center; gap: 6px; font-weight: 650; font-size: 14.5px; color: var(--accent); text-decoration: none; }
+.rmb-link:hover { text-decoration: underline; }
+@media (max-width: 720px) { .nav-app { width: 40px; padding: 0; justify-content: center; } }
+/* Download page: interface labels read as plain bold, not the neon headline highlight. */
+.dl-steps .hl-go, .dl-more .hl-go { color: var(--ink); font-weight: 650; margin-inline: 0; white-space: normal; }
+.dl-steps .hl-go::before, .dl-more .hl-go::before { display: none; }
+@media (max-width: 440px) { .nav-drv .nav-drive-t { display: none; } .nav-drv { width: 40px; padding: 0; justify-content: center; } }
+
+/* ---------- Android app: keep clear of the status bar, camera cutout and nav buttons ----------
+   Capacitor injects --safe-area-inset-* (insetsHandling "css"); env() is the fallback. On the
+   website both are 0, so nothing below changes it. Solid strips sit behind both system bars. */
+:root { --sat: env(safe-area-inset-top, 0px); --sab: env(safe-area-inset-bottom, 0px); }
+html.is-app { --sat: var(--safe-area-inset-top, env(safe-area-inset-top, 0px)); --sab: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)); }
+html.is-app body::before, html.is-app body::after { content: ""; position: fixed; left: 0; right: 0; z-index: 5000; background: #0b0c0e; pointer-events: none; }
+html.is-app body::before { top: 0; height: var(--sat); }
+html.is-app body::after { bottom: 0; height: var(--sab); }
+html.is-app .nav, html.is-app .nav.is-scrolled { top: calc(var(--sat) + 10px); }
+html.is-app .app main { padding-top: calc(var(--sat) + 80px); padding-bottom: calc(var(--sab) + 24px); }
+html.is-app .road { padding-top: calc(var(--sat) + 14px); padding-bottom: calc(var(--sab) + 16px); }
+html.is-app .road-sheet { padding-bottom: calc(var(--sab) + 16px); }
+html.is-app .countdown { padding-top: calc(var(--sat) + 24px); padding-bottom: calc(var(--sab) + 24px); }
+@media (max-width: 900px) { html.is-app .route-drive .start-btn { bottom: calc(var(--sab) + 14px); } }
+/* App: vertical scrolling only. No pinch zoom, no sideways panning. */
+html.is-app, html.is-app body { overflow-x: clip; touch-action: pan-y; }
+html.is-app input, html.is-app textarea, html.is-app select { font-size: max(16px, 1em); }

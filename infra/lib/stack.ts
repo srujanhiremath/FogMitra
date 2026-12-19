@@ -222,7 +222,9 @@ export class FogMitraStack extends Stack {
     const webDist = path.join(root, "web/dist");
     const sources = [s3deploy.Source.jsonData("config.json", runtimeConfig)];
     if (fs.existsSync(path.join(webDist, "index.html"))) sources.unshift(s3deploy.Source.asset(webDist, { exclude: ["config.json"] }));
-    new s3deploy.BucketDeployment(this, "DeploySite", { destinationBucket: site, sources, prune: true, memoryLimit: 512 });
+    // download/ holds the Android APK and latest.json, uploaded by scripts/publish-apk.mjs: never pruned by a site deploy.
+    new s3deploy.BucketDeployment(this, "DeploySite", { destinationBucket: site, sources, prune: true, exclude: ["download/*"], memoryLimit: 512 });
+    new CfnOutput(this, "SiteBucket", { value: site.bucketName });
     new CfnOutput(this, "Url", { value: api.apiEndpoint });
     new CfnOutput(this, "Region", { value: region });
     new CfnOutput(this, "IdentityPoolId", { value: pool.ref });

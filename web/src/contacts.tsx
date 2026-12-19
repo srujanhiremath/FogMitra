@@ -48,13 +48,19 @@ export function Contacts({ cfg }: { cfg: RuntimeConfig }) {
     if (list.length >= 3) { setMsg({ key: "contacts.max" }); return; }
     setBusy(true); setMsg(null);
     try {
-      const r = await fetch(`${cfg.apiUrl}/contacts`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email }) });
-      const j = await r.json();
-      if (!r.ok) throw new Error(j.error ?? t("contacts.error"));
-      setList((l) => [...l, { id: j.contactId, label: mask(email), confirmed: false }]);
+      let r: Response;
+      try {
+        r = await fetch(`${cfg.apiUrl}/contacts`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email }) });
+      } catch { setMsg({ key: "contacts.serverError" }); return; } // offline or no route
+      const j = await r.json().catch(() => ({})) as { contactId?: string; confirmed?: boolean; error?: string };
+      // 4xx carries a message meant for people ("Enter a valid email address"); 5xx does not.
+      if (r.status >= 500 || (r.ok && !j.contactId)) { setMsg({ key: "contacts.serverError" }); return; }
+      if (!r.ok) { setMsg(j.error ? { text: j.error } : { key: "contacts.error" }); return; }
+      const contactId = j.contactId!;
+      setList((l) => [...l.filter((c) => c.id !== contactId), { id: contactId, label: mask(email), confirmed: j.confirmed === true }]);
       setEmail("");
-      setMsg({ key: "contacts.checkInbox" });
-    } catch (err) { setMsg({ text: (err as Error).message }); } finally { setBusy(false); }
+      setMsg({ key: j.confirmed ? "contacts.added" : "contacts.checkInbox" });
+    } finally { setBusy(false); }
   }
 
   async function remove(id: string) {

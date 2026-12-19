@@ -11,6 +11,17 @@ import { useLang, type Key } from "../i18n";
 import { hazardKey, LinkDot } from "../components";
 import { Volume2, MapPin, Activity, Users, Phone, Siren, Power, Gauge, Crosshair, TriangleAlert, ChevronRight } from "lucide-react";
 import { Wordmark } from "../ui/Logo";
+import { APP_BUILD, APP_VERSION, IS_APP, fetchLatest, resetZoom, type LatestApk } from "../native";
+import { SITE_URL } from "../site";
+import { Download } from "lucide-react";
+
+/** In the app: the newest published APK, if it is newer than this one. */
+function useUpdate(): LatestApk | null {
+  const [u, setU] = useState<LatestApk | null>(null);
+  useEffect(() => { if (IS_APP) void fetchLatest().then((l) => setU(l && l.build > APP_BUILD ? l : null)); }, []);
+  return u;
+}
+const ON_ANDROID_WEB = !IS_APP && typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent);
 
 type Perm = "ok" | "ask" | "bad";
 function useLocationPerm(): Perm {
@@ -51,6 +62,7 @@ export function Drive({ cfg }: { cfg: RuntimeConfig }) {
     return () => document.documentElement.classList.remove("is-driving");
   }, [running]);
   const locPerm = useLocationPerm();
+  const update = useUpdate();
   const [nContacts, setNContacts] = useState(() => loadContacts().filter((c) => c.confirmed).length);
   useEffect(() => { if (running) return; const id = setInterval(() => setNContacts(loadContacts().filter((c) => c.confirmed).length), 2000); return () => clearInterval(id); }, [running]);
 
@@ -126,12 +138,13 @@ export function Drive({ cfg }: { cfg: RuntimeConfig }) {
     v.stop();
     stopFns.current.forEach((f) => f()); stopFns.current = [];
     motion.current = null; setMstats(null); setFix(null); setNote(null); setRunning(false);
+    requestAnimationFrame(() => { resetZoom(); scrollTo(0, 0); }); // back to the top of the setup screen, at normal size
   }
 
   if (!running) {
     const rows: Array<{ icon: typeof Volume2; label: Key; hint: string; ok: boolean | null }> = [
       { icon: Volume2, label: "drive.chkSound", hint: t("drive.chkSoundHint"), ok: null },
-      { icon: MapPin, label: "drive.chkLocation", hint: t(locPerm === "ok" ? "drive.chkLocationOk" : locPerm === "bad" ? "drive.chkLocationBad" : "drive.chkLocationAsk"), ok: locPerm === "ok" ? true : locPerm === "bad" ? false : null },
+      { icon: MapPin, label: "drive.chkLocation", hint: t(locPerm === "ok" ? "drive.chkLocationOk" : locPerm === "bad" ? (IS_APP ? "drive.chkLocationBadApp" : "drive.chkLocationBad") : "drive.chkLocationAsk"), ok: locPerm === "ok" ? true : locPerm === "bad" ? false : null },
       { icon: Activity, label: "drive.chkMotion", hint: t("drive.chkMotionHint"), ok: null },
       { icon: Users, label: "drive.chkContacts", hint: nContacts ? t("drive.chkContactsN", { n: nContacts }) : t("drive.chkContactsNone"), ok: nContacts ? true : null },
     ];
@@ -142,6 +155,18 @@ export function Drive({ cfg }: { cfg: RuntimeConfig }) {
             <p className="kicker">{t("drive.title")}</p>
             <h1 className="h2">{t("drive.headline")}</h1>
             <p className="body-lg setup-lead">{t("drive.intro")}</p>
+            {update && (
+              <p className="app-update" role="status">
+                <span>{t("app.update", { v: update.version })}</span>
+                <a href={`${SITE_URL}/#/download`} target="_blank" rel="noreferrer"><Download size={16} />{t("app.updateCta")}</a>
+              </p>
+            )}
+            {ON_ANDROID_WEB && (
+              <p className="get-app">
+                <span>{t("drive.getApp")}</span>
+                <a href="#/download"><Download size={16} />{t("drive.getAppCta")}</a>
+              </p>
+            )}
             <div className="checklist-card">
               <p className="check-title">{t("drive.checkTitle")}</p>
               <ul>
@@ -157,6 +182,7 @@ export function Drive({ cfg }: { cfg: RuntimeConfig }) {
             <button className="btn btn-primary btn-xl start-btn" onClick={start}>{t("drive.start")}</button>
             <p className="fine">{t("drive.privacy")}</p>
             <p className="fine">{t("drive.disclaimer")}</p>
+            {IS_APP && <p className="fine app-ver num">{t("app.version", { v: APP_VERSION })}</p>}
           </div>
           <aside className="setup-side"><Contacts cfg={cfg} /></aside>
         </div>
