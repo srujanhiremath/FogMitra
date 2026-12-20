@@ -466,8 +466,8 @@ html:lang(hi-IN) .kicker { letter-spacing: 0; text-transform: none; font-size: 1
 .pv-car-warn { fill: var(--accent); } .pv-car-quiet { fill: #b9bcc2; }
 .pv-bracket { stroke: var(--ink); fill: none; stroke-width: 1.5; }
 .pv-t { font: 700 12px var(--sans); fill: var(--ink); } .pv-t-l { fill: var(--mute); font-weight: 600; }
-.proof-dots { display: grid; grid-template-columns: repeat(5, 32px); gap: 9px; height: 110px; align-content: center; justify-content: center; margin-bottom: 14px; }
-.proof-dots i { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; background: var(--bg-sunk); color: transparent; }
+.proof-dots { display: grid; grid-template-columns: repeat(10, minmax(0, 22px)); gap: 7px; height: 110px; align-content: center; justify-content: center; margin-bottom: 14px; }
+.proof-dots i { aspect-ratio: 1; border-radius: 7px; display: grid; place-items: center; background: var(--bg-sunk); color: transparent; }
 .reveal.in .proof-dots i { animation: dotOk .35s forwards; }
 @keyframes dotOk { to { background: var(--green); color: #fff; } }
 .proof-foot { margin-top: 18px; }

@@ -1,12 +1,12 @@
-# FogMitra: warnings for the cars behind a crash in fog
+# FogMitra: A friend in the fog, warning the cars behind a crash.
 
-**Live app:** https://au47cadzq4.execute-api.ap-south-1.amazonaws.com · **Video:** _YOUTUBE_LINK_ · **Code:** https://github.com/srujanhiremath/FogMitra
+**Live app:** https://au47cadzq4.execute-api.ap-south-1.amazonaws.com · **Video:** https://youtu.be/SiRYYdyg9f0 · **Code:** https://github.com/srujanhiremath/FogMitra
 
 ## The problem
 
 Every winter, dense fog covers north Indian expressways for hours after dawn. Visibility falls to about 30 m while traffic keeps moving at 80 km/h. At that speed a car needs about 70 m to stop, so a driver reaches a crashed car before they can brake. The first crash is usually survivable; the cars arriving over the next 20 seconds turn it into a pile-up. Nobody can tell the drivers behind in time.
 
-## What I built
+## What we built
 
 FogMitra turns a phone on the dashboard into a crash sensor and a warning receiver. It runs as a website (Drive mode) and as an Android app installed from the site's download page.
 
@@ -14,7 +14,7 @@ FogMitra turns a phone on the dashboard into a crash sensor and a warning receiv
 - **Warnings to the right cars.** A confirmed crash goes through AWS to phones nearby. Each phone decides for itself whether it is behind the crash: within 2 km, crash ahead, same direction of travel. Oncoming traffic stays silent. The warning is spoken in Hindi or English, so the driver never looks at the screen.
 - **No signal needed.** In the Android app the crash also goes out over Bluetooth LE. Every phone that hears it runs the same check, warns its driver and passes it on, up to 3 hops, even in airplane mode.
 - **Only genuine warnings.** Each drive makes its own signing key on the phone; AWS KMS certifies it for 24 hours. Every event is signed, and AWS refuses forged, stale or repeated ones before anyone is warned.
-- **Speed.** On the live stack: median 217 ms from crash to warning on the phone behind; 10 of 10 runs warned; no warnings to the opposite side.
+- **Speed.** On the live stack: median 157 ms from crash to warning on the phone behind; 20 of 20 runs warned; no warnings to the opposite side.
 - **Emergency contacts.** After a crash, a 10-second "I'm OK" countdown. If it isn't cancelled, contacts are emailed one at a time with the place name, a map link and an "I'm on it" link; no response in 90 s moves to the next contact. The Android app also sends a crash SMS to every contact from the driver's own SIM, with one tap and no mobile data needed. A "Call 112" button opens the dialer; FogMitra never calls or texts 112 by itself.
 - **Try it.** A three-car demo on the website: car A crashes, car B behind is warned, oncoming car C stays silent and shows why. Positions are simulated on real Yamuna Expressway geometry; the AWS messages are real.
 
@@ -37,4 +37,4 @@ A native Kotlin app on the Play Store that keeps detection and the Bluetooth rel
 
 ## AI tools used
 
-Built solo with **Claude Code** (Anthropic) for planning, code, tests, infrastructure and documentation; I reviewed every decision and tested on real phones. FogMitra uses no generative AI at runtime: detection, the "behind me?" check and escalation are plain, tested code.
+Developed with **Claude Code** (Anthropic) as a programming partner, for planning, code, tests, infrastructure and documentation. The demo video's narration is the team lead's own voice, generated with ElevenLabs. FogMitra uses no generative AI at runtime: detection, the "behind me?" check and escalation are plain, tested code.

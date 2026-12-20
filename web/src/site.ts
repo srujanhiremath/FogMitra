@@ -1,6 +1,6 @@
 // Things that change outside the code. Paste the YouTube link here when the demo video is ready:
 // e.g. "https://youtu.be/abc123XYZ" or "https://www.youtube.com/watch?v=abc123XYZ". Empty shows "coming soon".
-export const VIDEO_URL = "";
+export const VIDEO_URL = "https://youtu.be/SiRYYdyg9f0";
 
 export const REPO_URL = "https://github.com/srujanhiremath/FogMitra";
 

@@ -13,7 +13,7 @@ export function Download() {
   const [qr, setQr] = useState("");
   const [copied, setCopied] = useState(false);
 
-  useEffect(() => { document.title = `${t("dl.kicker")} · FogMitra`; return () => { document.title = "FogMitra"; }; }, [t]);
+  useEffect(() => { document.title = `${t("dl.kicker")} · FogMitra`; return () => { document.title = "FogMitra: A friend in the fog, warning the cars behind a crash"; }; }, [t]);
   useEffect(() => { void fetchLatest().then(setApk); }, []);
   useEffect(() => {
     let live = true;

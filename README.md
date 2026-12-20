@@ -1,9 +1,13 @@
-# FogMitra
+# FogMitra: A friend in the fog, warning the cars behind a crash.
+
+https://github.com/user-attachments/assets/efe7e9a3-d8a7-40e6-a587-214b7db4caa6
+
+Full quality (1080p) on YouTube: https://youtu.be/SiRYYdyg9f0
 
 > In fog, the first crash is survivable. The pile-up is what kills. **FogMitra tells the cars behind.**
 
 **Live app:** https://au47cadzq4.execute-api.ap-south-1.amazonaws.com
-**Demo video (under 3 min):** _YOUTUBE_LINK_
+**Demo video (2:50):** https://youtu.be/SiRYYdyg9f0
 **Android app:** https://au47cadzq4.execute-api.ap-south-1.amazonaws.com/#/download
 
 FogMitra turns a phone on the dashboard into a crash sensor and a warning receiver. When one phone detects a crash, phones up to 2 km behind it **on the same side of the road** hear a spoken warning in Hindi or English, in about 0.2 s (median, measured on the live stack). Where there is no signal, the warning jumps from phone to phone over Bluetooth. Every warning that goes through AWS is signed on the phone and checked before it reaches anyone. If the driver doesn't tap "I'm OK" within 10 seconds, their emergency contacts are alerted.
@@ -36,7 +40,7 @@ The person FogMitra is for: a family driving home on the Yamuna Expressway at 6 
 
 ### Measured on the live system
 
-Three phones on AWS IoT Core in Mumbai (ap-south-1), December 2026: median **217 ms** from crash to warning on the phone behind, the car behind warned in **10 of 10** runs, **0** warnings to the opposite carriageway. With signing on, a warm warning arrives in about 150 ms; the website's Try it shows the measured time on every run.
+Three phones on AWS IoT Core in Mumbai (ap-south-1), December 2026, with signing on: median **157 ms** from crash to warning on the phone behind (slowest run 184 ms), the car behind warned in **20 of 20** runs, **0** warnings to the opposite carriageway. The website's Try it shows the measured time on every run.
 
 ## How it decides
 
@@ -159,4 +163,12 @@ Developed with Claude Code as a programming partner.
 - 3D: three.js (MIT), React Three Fiber (MIT).
 - Voice: Amazon Polly (voice Kajal), generated for this project.
 - Messaging: MQTT.js (MIT). Android shell: Capacitor (MIT).
-<!-- Add here: any stock footage or music used in the video, with its source and licence. -->
+
+Demo video:
+
+- Narration: the team lead's own voice, generated with ElevenLabs from a recording of it.
+- Opening footage (Pexels, free to use): "Night Drive Through Foggy Highway Scene" by musafirdost08, "Traffic on Highway in Fog" by Raziuddin Farooqi, "Dense Fog on Busy Highway Traffic" by Grigoriy Bunkov, [Pexels video 36480475](https://www.pexels.com/video/36480475/), "An Out Of Focus Footage Of Emergency Lights" by Daniel Absi.
+- Music (Pixabay Content License): "Tension Documentary" by AtlasAudio, "So Fresh" by Cosmonkey.
+- Sound effects (Pixabay Content License): Universfield, SoundReality, DRAGON-STUDIO.
+- Headlines shown: The Week / PTI, The Tribune, Awaz The Voice / ANI, ThePrint / PTI. The figure of 17,015 deaths is from the Ministry of Road Transport and Highways, Road Accidents in India 2025, Table 3.8.
+- Phone footage, screen recordings and graphics were made for this project.

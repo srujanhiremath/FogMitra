@@ -1,10 +1,10 @@
 // "Proof": the measured numbers, each drawn. The latency race runs in real time:
-// the FogMitra bar fills in 217 ms, the driver's bar in 1.5 s.
+// the FogMitra bar fills in 157 ms, the driver's bar in 1.5 s.
 import { Check } from "lucide-react";
 import { useLang } from "../i18n";
 import { Hl } from "../ui/Hl";
 
-const FM_MS = 217;
+const FM_MS = 157;
 const HUMAN_MS = 1500;
 
 export function Proof() {
@@ -58,10 +58,10 @@ export function Proof() {
             <p className="proof-l">{t("stats.l2")}</p>
           </article>
 
-          {/* 10 / 10 */}
+          {/* 20 / 20 */}
           <article className="proof-card">
             <div className="proof-dots" aria-hidden="true">
-              {Array.from({ length: 10 }, (_, i) => <i key={i} style={{ animationDelay: `${0.25 + i * 0.12}s` }}><Check size={14} strokeWidth={3} /></i>)}
+              {Array.from({ length: 20 }, (_, i) => <i key={i} style={{ animationDelay: `${0.25 + i * 0.06}s` }}><Check size={11} strokeWidth={3} /></i>)}
             </div>
             <p className="proof-v num">{t("stats.v3")}</p>
             <p className="proof-l">{t("stats.l3")}</p>
